@@ -22,4 +22,5 @@ dist/scripts/**
 !dist/scripts/native-cli.js
 !dist/scripts/persona-style.js
 !dist/scripts/plugin.js
+!dist/scripts/reference-snapshots.js
 !dist/scripts/skill.js

@@ -1,6 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
 
+export const MAX_REFERENCE_IMAGES = 16;
 export const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 
 // Inspect content rather than trusting a filename or a server's Content-Type.

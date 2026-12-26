@@ -10,7 +10,11 @@ Three modes, multiple local references, OpenClaw native image generation. Defaul
 
 Default: `google/gemini-3-pro-image`, 2K when the model supports it, one image, no aspect ratio. Stella does not keep a generated-image backup, even when an extra copy is explicitly requested.
 
+[3.0 migration](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT-0](LICENSE)
+
 ## Installation
+
+**Required setup for each Agent.** Supply a local avatar and set `Avatar` in the Agent’s `IDENTITY.md` before first use. Stella checks it before every generation and never creates or edits the file or your avatar.
 
 ```bash
 clawhub install stella-selfie
@@ -42,28 +46,26 @@ Put non-sensitive values under `skills.entries.stella-selfie.config`:
 | --- | --- | --- |
 | `model` | `google/gemini-3-pro-image` | A host-declared native image model that supports reference-image editing |
 | `AvatarBlendEnabled` | `true` | Blend extra references from `AvatarsDir`. `false` uses only the main `Avatar` |
-| `AvatarMaxRefs` | `3` | Maximum local references to blend, limited by the selected model's `maxInputImages` |
+| `AvatarMaxRefs` | `3` | Includes the primary image. Set to `1` for single-reference models. Maximum `16` or the model's lower `maxInputImages` limit (`5` if unspecified) |
 | `AvatarAllowedRoots` | workspace `assets/` and `avatars/` | Nonempty absolute-directory array that **replaces** the defaults |
 
 `AvatarBlendEnabled` / `AvatarMaxRefs` / `AvatarAllowedRoots` still accept legacy env values. Precedence: config → process env → skill env → defaults. Symlinks/junctions that point outside the workspace do not authorize their targets.
 
 ### 2. IDENTITY.md
 
-In the actual Agent workspace:
+Place your primary image at `assets/avatar-main.png` in the Agent workspace, or use another authorized path. Keep exactly one `Avatar` line and at most one `AvatarsDir` line in `IDENTITY.md`. Fill in any existing placeholders. Duplicate declarations stop generation. Separate inline comments from the path with a space before `#`.
 
 ```markdown
 Avatar: ./assets/avatar-main.png
-AvatarsDir: ./avatars
 ```
 
-- `Avatar`: primary reference. One valid local image is enough.
-- `AvatarsDir`: extra references of the **same person** in different styles, scenes and outfits. Optional.
+- `Avatar` is required. If you previously configured only `AvatarsDir`, select one of those photos as the primary avatar, for example `Avatar: ./avatars/main.jpg`.
+- `AvatarsDir` is optional. Add `AvatarsDir: ./avatars` to include extra photos of the same person. A missing or invalid primary avatar stops generation even when extra photos are available.
+- `AvatarsURLs` is ignored. Only authorized local images are supported.
 
-`AvatarsURLs` is ignored. Use authorized local files only.
+### 3. Image requirements
 
-### 3. Reference images
-
-Drop photos into `AvatarsDir`:
+These rules apply to the primary avatar and any additional references.
 
 - JPEG / PNG / WebP, valid signatures, at most 20 MiB each
 - Same character, stable key traits
@@ -110,27 +112,17 @@ If the user does not ask, omit resolution; the helper applies `2K` only when the
 
 ### Timeline continuity and persona priors
 
-When the user asks for a photo without scene details (`Sparse`) — “send a selfie”, “send a photo”, “show me what you look like now” — or clearly refers back to one recently resolved scene in this conversation, Stella can use `timeline_resolve` if it is available (or reuse a fresh Her v3.0 `[TIMELINE_ACTIVE_SCENE]` block already injected in the current turn when core visual fields `location`, `activity`, and `appearance` are present, avoiding an extra tool call):
+- **“Send a selfie.”** For a request without scene details (`Sparse`), Stella can reuse a Her v3.0 `[TIMELINE_ACTIVE_SCENE]` supplied by the host this turn if `location`, `activity` and `appearance` are all usable. Otherwise it can ask `timeline_resolve` for the current scene.
+- **“Show me that café from earlier.”** A callback uses the matching recent scene from this conversation. If another lookup is needed, it uses the original time or event. The current scene cannot replace a past one.
+- **“A mirror selfie at the beach.”** A standalone request with a specific location, outfit, activity or camera view skips timeline lookup.
 
-- **Same-moment continuity**: if chat says she is organizing work in her study, the photo can stay in that study, that outfit, that state.
-- **Sparse requests still get filled in**: place, activity, mood, outfit and time of day can fill in, so you do not have to write the full prompt.
-- **Casual snapshot details**: window seats, desk props, street railings, coffee cups — instead of a generic template.
-- **Light and framing**: the same “afternoon at a cafe” can be window backlight, warm indoor light, or a handheld close-up.
-- **User details take priority**: a clear standalone scene, outfit, location, activity or camera request is used as-is. Timeline does not take over.
-- Works without timeline; you just will not get these extras.
+The conversation Agent writes the complete prompt. Explicit details come first, then the selected scene, optional visual preferences in `persona/PERSONA_PROFILE.md` and everyday defaults. Ask for “the same café, red top, front-camera close-up” and the Agent keeps the café, replaces the old outfit and omits the phone, shoes and wide room view. A contrasting style takes priority over the profile.
 
-Prompt fusion follows a 4-level priority: **explicit user requirements > active timeline scene > optional `persona/PERSONA_PROFILE.md` aesthetic/outfit/environment priors > generic fallback**. When `persona/PERSONA_PROFILE.md` exists in the Agent workspace, chat preparation reads it read-only to apply `aesthetic_bias` and `style_constraints` non-destructively (or default outfit/environment priors on sparse requests without timeline), silently degrading when absent; pass `skipPersonaOverlay: true` only when the user explicitly requests a contrasting style.
+The optional read-only `persona <agentId>` command returns visual hints. `prepare` forwards the final prompt unchanged. No timeline payload or style switches are needed.
 
 Timeline is optional and best-effort. Missing or failed data falls back to normal defaults. City/date/time anchors are scene context, not proof of live weather; Stella enables no search-grounding tool. Full rules: [timeline integration](references/timeline-integration.md).
 
-### Bootstrap Avatar Mode (Persona Initialization)
-
-When an Agent's `IDENTITY.md` does not yet have a valid `Avatar:` (for example, `avatar_missing === true` in `Zhuang-Yan`'s `persona_lifecycle_v2` event with `avatar_prompt_seed`), Stella supports an explicit two-step initialization flow:
-
-1. `bootstrap-prepare` builds a text-to-image `toolInput` from `avatar_prompt_seed` (backfilling omitted fields from `persona/PERSONA_PROFILE.md` when present).
-2. `bootstrap-commit` validates the generated image, installs it safely inside workspace `assets/`, and surgically updates only the `Avatar:` line in `IDENTITY.md`.
-
-Existing valid avatars are protected by default (`AVATAR_ALREADY_EXISTS`) unless explicitly overridden.
+### Chat delivery
 
 The helper validates references and supplies native `image_generate` arguments. Chat uses the current conversation's actual Agent ID; chat has no main fallback. The host generates asynchronously and delivers to this conversation. Input snapshots are released in that same turn after the tool reads them. Failed preparation cleans up files it created, including partial writes; incomplete cleanup reports the directory for explicit cleanup. No polling, second send, cross-channel target, batch or Stella retry. Host attachments follow host retention; Stella does not promise they stay forever.
 
@@ -140,14 +132,21 @@ Need the photo as bytes for preview, storage or publishing? Call `generateForPlu
 
 See [the in-process adapter guide](references/plugin-integration.md). Calling plugins are not in this repository.
 
-## 2.0 notes
+## Upgrading to 3.0
+
+If you relied on directory-only references in 2.x, choose a primary photo and set `Avatar` before upgrading. For the migration checklist and local verification steps, see the [changelog](CHANGELOG.md) and [contributor guide](CONTRIBUTING.md).
+
+### Earlier versions
 
 Retired: skill-owned fal / laozhang SDKs and skill-specific key install, the old sender, `channel` / `target` / `--save-dir` / `count`, generated-image backups and material-library management. Host-native fal, OpenAI, MiniMax and other edit-capable providers can be selected with `config.model`. Remove leftover `Provider` fields and use `config.model` instead. Repeated requests are new generations.
 
+## Local development
+
 ```sh
-npm ci
+npm ci --ignore-scripts
 npm run build
 npm test
+npm run verify:bundle
 npm run smoke -- --agent main
 npm run sync:local -- --agent main
 # Or choose an installation scope:

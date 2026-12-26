@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { parseIdentity } from "./identity";
 import { selectAvatars } from "./avatars";
-import { inspectImage } from "./images";
+import { inspectImage, MAX_REFERENCE_IMAGES } from "./images";
 import { InputError, localActionHint, normalizeNativeError } from "./errors";
 export { InputError };
 
@@ -174,17 +174,8 @@ function settings(config: unknown, workspace: string) {
   return { ...parsed, blend: String(blend).toLowerCase() !== "false", max: Number(max), allowedRoots };
 }
 
-export interface ResolveImageModelOptions {
-  agentId?: string;
-  resolution?: Resolution;
-  aspectRatio?: string;
-  requireEdit: boolean;
-}
-
-export function resolveImageModelPreparation<C>(
-  api: ImagePreparationHost<C>,
-  integration: PluginIntegration<C>,
-  options: ResolveImageModelOptions,
+function resolveImageModelPreparation<C>(
+  api: ImagePreparationHost<C>, integration: PluginIntegration<C>, options: ImageRequest,
 ) {
   const agentId = options.agentId ?? "main";
   if (!integration.listAgentIds(api.config).includes(agentId)) {
@@ -196,9 +187,8 @@ export function resolveImageModelPreparation<C>(
   const config = settings(api.config, workspace);
   const provider = api.runtime.imageGeneration.listProviders({ config: api.config }).find(p => p.id === config.providerId);
   const maxInputImages = provider?.capabilities.edit.maxInputImages;
-  const maxRefs = maxInputImages !== undefined ? Math.min(16, maxInputImages) : 5;
-  const editValid = !options.requireEdit || (!!provider?.capabilities.edit.enabled && config.max <= maxRefs);
-  if (!provider || !editValid || !modelAccepted(provider.models, config.modelId, config.model)) {
+  const maxRefs = maxInputImages !== undefined ? Math.min(MAX_REFERENCE_IMAGES, maxInputImages) : 5;
+  if (!provider?.capabilities.edit.enabled || config.max > maxRefs || !modelAccepted(provider.models, config.modelId, config.model)) {
     throw new InputError("CONFIG_INVALID", "The selected native image model or reference count is unsupported by this host.");
   }
   if ((options.resolution !== undefined && !supportsResolution(provider, options.resolution)) ||
@@ -210,7 +200,7 @@ export function resolveImageModelPreparation<C>(
   const effectiveResolution = options.resolution !== undefined
     ? options.resolution
     : supportsResolution(provider, "2K") ? "2K" as const : undefined;
-  return { agentId, workspace, agentDir, config, provider, effectiveResolution };
+  return { agentId, workspace, agentDir, config, effectiveResolution };
 }
 
 /** Shared validated inputs for native chat tools and in-process plugin calls. */
@@ -219,25 +209,19 @@ export function prepareImageRequest<C>(
   onReference: () => void = () => {},
 ) {
     const request = validateRequest(value);
-    const { agentId, workspace, agentDir, config, effectiveResolution } = resolveImageModelPreparation(
-      api,
-      integration,
-      {
-        agentId: request.agentId,
-        resolution: request.resolution,
-        aspectRatio: request.aspectRatio,
-        requireEdit: true,
-      },
-    );
+    const { agentId, workspace, agentDir, config, effectiveResolution } = resolveImageModelPreparation(api, integration, request);
     onReference();
     let identity: ReturnType<typeof parseIdentity>;
     try { identity = parseIdentity(workspace); }
-    catch { throw new InputError("IDENTITY_UNREADABLE", "The bound Agent IDENTITY.md could not be read."); }
+    catch (error) {
+      if (error instanceof InputError) throw error;
+      throw new InputError("IDENTITY_UNREADABLE", "The bound Agent IDENTITY.md could not be read.");
+    }
     const references = selectAvatars({
       ...identity, avatarMaxRefs: config.max, avatarBlendEnabled: config.blend,
       allowedRoots: config.allowedRoots, onWarning: integration.onWarning ?? (() => {}),
     });
-    if (references.length === 0) throw new InputError("NO_VALID_REFERENCE", "At least one authorized JPEG, PNG or WebP reference is required.");
+    if (references.length === 0) throw new InputError("NO_VALID_REFERENCE", "Set Avatar in IDENTITY.md to a valid, authorized local JPEG, PNG or WebP image.");
     // First-read bytes cross the runtime boundary; do not reopen the original path.
     const inputImages: ImageAsset[] = references.map(({ buffer, mimeType }) => ({ buffer, mimeType }));
     const params: NativeGenerateParams<C> = {

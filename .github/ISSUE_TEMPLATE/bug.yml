@@ -1,0 +1,36 @@
+name: Bug report
+description: Report an unexpected result using a minimal, redacted example.
+body:
+  - type: markdown
+    attributes:
+      value: Keep keys, personal images and real workspace files private. Use the Security tab for sensitive reports.
+  - type: input
+    id: versions
+    attributes:
+      label: Stella, OpenClaw, Node.js and operating system versions
+    validations:
+      required: true
+  - type: dropdown
+    id: path
+    attributes:
+      label: Where did the problem occur?
+      options:
+        - Chat
+        - Same-host plugin
+        - Setup or packaging
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Use fictional names, sample paths and synthetic images.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Expected and observed behavior
+      description: Include any redacted error code.
+    validations:
+      required: true

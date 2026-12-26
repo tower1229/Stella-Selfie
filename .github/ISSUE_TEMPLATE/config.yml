@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security issue privately
+    url: https://github.com/tower1229/Stella-Selfie/security/advisories/new
+    about: Use a private report for possible data exposure or unauthorized access.

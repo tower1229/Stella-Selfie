@@ -40,7 +40,7 @@ The adapter calls `api.runtime.imageGeneration.generate(...)` with `cfg`, the bo
 
 ## Request and result
 
-Request fields are `schemaVersion: 1`, required full `prompt`, optional `agentId`, optional `resolution` (1K/2K/4K; applied as 2K only when the selected model supports it), optional `aspectRatio`. The default Agent is the exact ID `main`. No count, target, channel, saveDir, description, or per-request credential fields are accepted. Follow the three Stella prompt modes and optional timeline rules in SKILL.md when composing prompt; the adapter does not rewrite it or call timeline/vision.
+Request fields are `schemaVersion: 1`, required full `prompt`, optional `agentId`, optional `resolution` (1K/2K/4K; applied as 2K only when the selected model supports it), optional `aspectRatio`. The default Agent is the exact ID `main`. No count, target, channel, saveDir, description, or per-request credential fields are accepted. The caller owns the final prompt. Follow the three Stella modes and optional timeline rules in SKILL.md. Resolve explicit choices and crop direct selfies before calling the adapter. The adapter forwards the prompt unchanged and does not load profile or timeline data.
 
 Success is an in-process object:
 
@@ -74,7 +74,7 @@ Read settings from `skills.entries.stella-selfie.config`:
 
 `AvatarAllowedRoots`, when supplied, is a non-empty array of absolute directories replacing the default authorized roots. Defaults authorize only assets and avatars inside the actual Agent workspace; outward symlink/junction targets are not implicitly authorized. The existing AvatarBlendEnabled/AvatarMaxRefs/AvatarAllowedRoots environment settings remain readable, with config taking precedence, followed by process env and skill env.
 
-At least one valid local JPEG/PNG/WebP reference is required, up to 20 MiB each. Main Avatar is preferred; AvatarsDir is optional. Blend disabled means main only. References are realpath-deduplicated, extra images are selected newest first, default at most three, limited by the selected model's native `maxInputImages`. Revalidation produces buffers so a later path change cannot replace the bytes passed to the runtime. No disk snapshot is needed for this in-process interface.
+`Avatar` is required in the bound Agent’s `IDENTITY.md`. `AvatarsDir` is optional. Duplicate declarations of either field fail with `IDENTITY_UNREADABLE`, including blank placeholders. Each image must be a local, authorized JPEG, PNG or WebP file up to 20 MiB. An absent or invalid primary avatar returns `NO_VALID_REFERENCE` before generation even if extras are available. The adapter reads the identity file and original images without modifying them. Blend disabled means main only. References are realpath-deduplicated, extra images are selected newest first, default at most three. Set `AvatarMaxRefs` to 1 for single-reference models. The limit is the smaller of 16 and the model's `maxInputImages` (5 when unspecified). Revalidation produces buffers so a later path change cannot replace the bytes passed to the runtime. No disk snapshot is needed for this in-process interface.
 
 This direct-buffer path differs from ordinary chat: the native image tool may resize or re-encode local reference snapshots before upload. The in-process plugin path does not invoke that chat-tool optimization. Neither path changes the caller's original reference files.
 

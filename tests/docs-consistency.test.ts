@@ -59,9 +59,11 @@ describe("selfie/timeline documentation contract", () => {
 
     expect(readme).toContain("third-person photo");
     expect(readme).toContain("Sparse");
+    expect(readme).toContain("The current scene cannot replace a past one.");
     expect(readme).not.toContain("tourist photo");
     expect(readmeCn).toContain("第三人称照片");
     expect(readmeCn).toContain("Sparse");
+    expect(readmeCn).toContain("不用当前场景替代过去的场景");
     expect(readmeCn).not.toContain("旅拍照");
   });
 
@@ -182,7 +184,7 @@ describe("selfie/timeline documentation contract", () => {
     expect(timelineDoc).toContain("do not narrate timeline lookups, scene syncs, or fallback details to the user");
   });
 
-  it("documents 4-level prompt fusion, [TIMELINE_ACTIVE_SCENE] reuse, and bootstrap avatar mode", () => {
+  it("documents 4-level prompt fusion and [TIMELINE_ACTIVE_SCENE] reuse", () => {
     const skill = readRepoFile("SKILL.md");
     const timelineDoc = readRepoFile("references", "timeline-integration.md");
     const readme = readRepoFile("README.md");
@@ -191,16 +193,13 @@ describe("selfie/timeline documentation contract", () => {
     expect(skill).toContain("explicit user requirements > active timeline scene > `persona/PERSONA_PROFILE.md`");
     expect(skill).toContain("[TIMELINE_ACTIVE_SCENE]");
     expect(skill).toContain('timeline_resolve({ query: "现在" })');
-    expect(skill).toContain("## Bootstrap Avatar Mode (Persona Initialization)");
-    expect(skill).toContain("avatar_prompt_seed");
-    expect(skill).toContain("bootstrap-prepare");
-    expect(skill).toContain("bootstrap-commit");
-    expect(skill).toContain("sourceImagePath");
-    expect(skill).toContain("forceOverwrite");
-    expect(skill).toContain("AVATAR_ALREADY_EXISTS");
-    expect(skill).toContain("timelineActiveScene");
-    expect(skill).toContain("sceneKind");
-    expect(skill).toContain("skipPersonaOverlay");
+    expect(skill).toContain("The conversation Agent owns the final prompt");
+    expect(skill).toContain('skill.js" persona "<actual current conversation Agent>"');
+    expect(skill).toContain("after** merging all sources");
+    expect(skill).not.toMatch(/timelineActiveScene|sceneKind|skipPersonaOverlay/);
+    expect(timelineDoc).toContain("Discard malformed fields");
+    expect(timelineDoc).toContain("The Agent performs the final crop");
+    expect(timelineDoc).toContain("a red top by the café window");
 
     expect(timelineDoc).toContain("persona/PERSONA_PROFILE.md");
     expect(timelineDoc).toContain("aesthetic_bias");
@@ -211,9 +210,20 @@ describe("selfie/timeline documentation contract", () => {
     for (const doc of [readme, readmeCn]) {
       expect(doc).toContain("PERSONA_PROFILE.md");
       expect(doc).toContain("[TIMELINE_ACTIVE_SCENE]");
-      expect(doc).toContain("bootstrap-prepare");
-      expect(doc).toContain("bootstrap-commit");
-      expect(doc).toContain("AVATAR_ALREADY_EXISTS");
+      expect(doc).toContain("persona <agentId>");
+      expect(doc).not.toContain("skipPersonaOverlay");
     }
+  });
+
+  it("requires the primary avatar and keeps supplementary images optional", () => {
+    for (const doc of [readRepoFile("SKILL.md"), readRepoFile("README.md"), readRepoFile("references", "plugin-integration.md")]) {
+      expect(doc).toContain("`Avatar` is required");
+      expect(doc).toContain("`AvatarsDir` is optional");
+      expect(doc).not.toMatch(/bootstrap-(?:prepare|commit)/);
+    }
+    const cn = readRepoFile("README_CN.md");
+    expect(cn).toContain("`Avatar` 必填");
+    expect(cn).toContain("`AvatarsDir` 可选");
+    expect(cn).not.toMatch(/bootstrap-(?:prepare|commit)/);
   });
 });

@@ -16,7 +16,22 @@ describe("Agent identity fields", () => {
     vi.mocked(legacyFs.readFileSync).mockReturnValue(`Avatar: ${avatar}\nAvatarsURLs: https://example.com/ref.png\n`);
     expect(parseIdentity(workspace)).toEqual({ avatar, avatarsDir: null });
   });
-  it("allows either local field to be absent and fails for missing identity", () => {
+  it("keeps literal hashes in image paths and strips trailing comments", () => {
+    const avatar = path.resolve("#photos/avatar#1.png");
+    vi.mocked(legacyFs.readFileSync).mockReturnValue(`Avatar: ${avatar} # main\nAvatarsDir: images#2 # extras\n`);
+    expect(parseIdentity(workspace)).toEqual({ avatar, avatarsDir: path.resolve(workspace, "images#2") });
+    vi.mocked(legacyFs.readFileSync).mockReturnValue("- **Avatar:** # choose an image\n");
+    expect(parseIdentity(workspace).avatar).toBeNull();
+  });
+  it.each([
+    ["Avatar", "Avatar: first.png\n- **Avatar:** second.png"],
+    ["Avatar", "- Avatar:\r\n* **Avatar**: assets/main.png"],
+    ["AvatarsDir", "AvatarsDir: avatars\n- AvatarsDir: extras"],
+  ])("rejects duplicate %s declarations including blank placeholders", (key, content) => {
+    vi.mocked(legacyFs.readFileSync).mockReturnValue(content);
+    expect(() => parseIdentity(workspace)).toThrow(`Duplicate ${key} in IDENTITY.md`);
+  });
+  it("reports missing fields to the caller and fails for missing identity", () => {
     vi.mocked(legacyFs.readFileSync).mockReturnValue("Name: Stella\n");
     expect(parseIdentity(workspace)).toEqual({ avatar: null, avatarsDir: null });
     vi.mocked(legacyFs.existsSync).mockReturnValue(false);

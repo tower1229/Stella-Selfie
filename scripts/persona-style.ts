@@ -19,10 +19,6 @@ const SECTION_NAME_MAP: Record<string, SupportedSectionName | undefined> = {
 export interface PersonaVisualStyle {
   found: boolean;
   home_city?: string;
-  display_name?: string;
-  age?: string;
-  gender?: string;
-  life_stage?: string;
   base_environment?: string;
   aesthetic_bias?: string;
   default_home_style?: string;
@@ -37,7 +33,8 @@ function createEmptyPersonaVisualStyle(): PersonaVisualStyle {
 }
 
 function normalizeSectionHeading(raw: string): SupportedSectionName | undefined {
-  return SECTION_NAME_MAP[raw.trim().toLowerCase()];
+  const key = raw.trim().toLowerCase();
+  return Object.hasOwn(SECTION_NAME_MAP, key) ? SECTION_NAME_MAP[key] : undefined;
 }
 
 function normalizeEntryKey(raw: string): string {
@@ -62,7 +59,7 @@ function parseInlineValue(raw: string): ParsedValue {
 }
 
 function parseYamlBlock(yamlText: string): ParsedSection {
-  const entries: ParsedSection = {};
+  const entries: ParsedSection = Object.create(null);
   const lines = yamlText.split(/\r?\n/);
   let currentListKey: string | null = null;
 
@@ -100,7 +97,7 @@ function parseYamlBlock(yamlText: string): ParsedSection {
 }
 
 function parseStructuredSection(lines: string[]): ParsedSection {
-  const entries: ParsedSection = {};
+  const entries: ParsedSection = Object.create(null);
   let pendingListKey: string | null = null;
   let activeFenceLines: string[] | null = null;
 
@@ -224,10 +221,6 @@ export function parsePersonaVisualStyle(markdown: string): PersonaVisualStyle {
   const appearance = sections.appearance_tendencies;
 
   const home_city = extractScalar(meta, "home_city");
-  const display_name = extractScalar(identity, "display_name");
-  const age = extractScalar(identity, "age");
-  const gender = extractScalar(identity, "gender");
-  const life_stage = extractScalar(identity, "life_stage");
   const base_environment = extractScalar(identity, "base_environment");
   const aesthetic_bias = extractScalar(soul, "aesthetic_bias");
   const default_home_style = extractScalar(appearance, "default_home_style");
@@ -236,13 +229,9 @@ export function parsePersonaVisualStyle(markdown: string): PersonaVisualStyle {
   const style_constraints = extractStringList(appearance, "style_constraints");
   const appearance_priority = extractScalar(appearance, "appearance_priority");
 
-  return {
+  const hints: PersonaVisualStyle = {
     found: true,
     ...(home_city !== undefined ? { home_city } : {}),
-    ...(display_name !== undefined ? { display_name } : {}),
-    ...(age !== undefined ? { age } : {}),
-    ...(gender !== undefined ? { gender } : {}),
-    ...(life_stage !== undefined ? { life_stage } : {}),
     ...(base_environment !== undefined ? { base_environment } : {}),
     ...(aesthetic_bias !== undefined ? { aesthetic_bias } : {}),
     ...(default_home_style !== undefined ? { default_home_style } : {}),
@@ -251,6 +240,7 @@ export function parsePersonaVisualStyle(markdown: string): PersonaVisualStyle {
     style_constraints,
     ...(appearance_priority !== undefined ? { appearance_priority } : {}),
   };
+  return hasPersonaVisualHints(hints) ? hints : createEmptyPersonaVisualStyle();
 }
 
 export function readPersonaVisualStyle(workspaceRoot: string): PersonaVisualStyle {

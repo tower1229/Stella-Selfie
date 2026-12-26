@@ -3,7 +3,8 @@ import * as fs from "fs";
 
 vi.mock("fs");
 // Selection ordering is tested here; real file validation is covered in avatar-security.test.ts.
-vi.mock("../scripts/images", () => ({
+vi.mock("../scripts/images", async importOriginal => ({
+  ...await importOriginal<typeof import("../scripts/images")>(),
   readReferenceImage: vi.fn(() => ({ data: Buffer.from("mock-ref"), mimeType: "image/jpeg" })),
 }));
 
@@ -39,6 +40,7 @@ describe("selectAvatars", () => {
   it("returns empty array when no avatar and blend disabled", async () => {
     const selectAvatars = await getSelectAvatars();
     const result = selectAvatars({
+      allowedRoots: ["/mock"],
       avatar: null,
       avatarsDir: null,
       avatarMaxRefs: 4,
@@ -47,12 +49,22 @@ describe("selectAvatars", () => {
     expect(result).toEqual([]);
   });
 
+  it("does not scan supplemental images without a primary Avatar", async () => {
+    const selectAvatars = await getSelectAvatars();
+    expect(selectAvatars({
+      allowedRoots: ["/mock"],
+      avatar: null, avatarsDir: "/mock/avatars", avatarMaxRefs: 3, avatarBlendEnabled: true,
+    })).toEqual([]);
+    expect(mockFs.readdirSync).not.toHaveBeenCalled();
+  });
+
   it("returns only Avatar when blend is disabled", async () => {
     mockFs.existsSync.mockReturnValue(true);
     mockFs.realpathSync.mockReturnValue("/mock/avatar.png");
     const selectAvatars = await getSelectAvatars();
 
     const result = selectAvatars({
+      allowedRoots: ["/mock"],
       avatar: "/mock/avatar.png",
       avatarsDir: "/mock/avatars",
       avatarMaxRefs: 4,
@@ -64,21 +76,39 @@ describe("selectAvatars", () => {
   });
 
   it("warns and skips when AvatarsDir does not exist", async () => {
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const warnSpy = vi.fn();
+    mockFs.realpathSync.mockImplementation((p: string) => p);
     mockFs.existsSync.mockImplementation((p: string) => p !== "/mock/avatars");
     const selectAvatars = await getSelectAvatars();
 
     const result = selectAvatars({
-      avatar: null,
+      allowedRoots: ["/mock"],
+      avatar: "/mock/avatar.png",
       avatarsDir: "/mock/avatars",
       avatarMaxRefs: 4,
       avatarBlendEnabled: true,
+      onWarning: warnSpy,
     });
 
-    expect(result).toEqual([]);
+    expect(result.map(item => item.filePath)).toEqual(["/mock/avatar.png"]);
     expect(warnSpy).toHaveBeenCalledWith(
       expect.stringContaining("AvatarsDir not found")
     );
+  });
+
+  it("skips an unauthorized directory before listing any supplemental images", async () => {
+    const warn = vi.fn();
+    mockFs.existsSync.mockReturnValue(true);
+    mockFs.realpathSync.mockImplementation((p: string) => p === "/mock/avatars" ? "/mock-private/photos" : p);
+    const selectAvatars = await getSelectAvatars();
+    const result = selectAvatars({
+      allowedRoots: ["/mock"], avatar: "/mock/avatar.png", avatarsDir: "/mock/avatars",
+      avatarBlendEnabled: true, avatarMaxRefs: 3, onWarning: warn,
+    });
+    expect(result.map(item => item.filePath)).toEqual(["/mock/avatar.png"]);
+    expect(mockFs.readdirSync).not.toHaveBeenCalled();
+    expect(mockFs.statSync).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("outside the authorized"));
   });
 
   it("sorts files by birthtime descending", async () => {
@@ -99,13 +129,15 @@ describe("selectAvatars", () => {
 
     const selectAvatars = await getSelectAvatars();
     const result = selectAvatars({
-      avatar: null,
+      allowedRoots: ["/mock"],
+      avatar: "/mock/avatar.png",
       avatarsDir: "/mock/avatars",
       avatarMaxRefs: 4,
       avatarBlendEnabled: true,
     });
 
     expect(result.map(item => item.filePath.split("/").pop())).toEqual([
+      "avatar.png",
       "new.jpg",
       "mid.jpg",
       "old.jpg",
@@ -115,7 +147,7 @@ describe("selectAvatars", () => {
   it("deduplicates Avatar that also appears in AvatarsDir", async () => {
     const avatarPath = "/mock/avatars/main.jpg";
     mockFs.existsSync.mockReturnValue(true);
-    mockFs.realpathSync.mockReturnValue(avatarPath);
+    mockFs.realpathSync.mockImplementation((p: string) => p);
     mockFs.readdirSync.mockReturnValue([
       makeDirent("main.jpg"),
       makeDirent("other.jpg"),
@@ -124,6 +156,7 @@ describe("selectAvatars", () => {
 
     const selectAvatars = await getSelectAvatars();
     const result = selectAvatars({
+      allowedRoots: ["/mock"],
       avatar: avatarPath,
       avatarsDir: "/mock/avatars",
       avatarMaxRefs: 4,
@@ -132,7 +165,7 @@ describe("selectAvatars", () => {
 
     // Avatar appears once at position 0, not duplicated
     expect(result.filter(item => item.filePath === avatarPath)).toHaveLength(1);
-    expect(result[0].filePath).toBe(avatarPath);
+    expect(result.map(item => item.filePath)).toEqual([avatarPath, "/mock/avatars/other.jpg"]);
   });
 
   it("respects AvatarMaxRefs limit", async () => {
@@ -145,13 +178,14 @@ describe("selectAvatars", () => {
 
     const selectAvatars = await getSelectAvatars();
     const result = selectAvatars({
-      avatar: null,
+      allowedRoots: ["/mock"],
+      avatar: "/mock/avatar.png",
       avatarsDir: "/mock/avatars",
       avatarMaxRefs: 3,
       avatarBlendEnabled: true,
     });
 
-    expect(result).toHaveLength(3);
+    expect(result.map(item => item.filePath)).toEqual(["/mock/avatar.png", "/mock/avatars/a.jpg", "/mock/avatars/b.jpg"]);
   });
 
   it("skips non-image files", async () => {
@@ -164,7 +198,8 @@ describe("selectAvatars", () => {
 
     const selectAvatars = await getSelectAvatars();
     const result = selectAvatars({
-      avatar: null,
+      allowedRoots: ["/mock"],
+      avatar: "/mock/avatar.png",
       avatarsDir: "/mock/avatars",
       avatarMaxRefs: 10,
       avatarBlendEnabled: true,
@@ -190,13 +225,13 @@ describe("selectAvatars", () => {
 
     const selectAvatars = await getSelectAvatars();
     const result = selectAvatars({
-      avatar: null,
+      allowedRoots: ["/mock"],
+      avatar: "/mock/avatar.png",
       avatarsDir: "/mock/avatars",
       avatarMaxRefs: 4,
       avatarBlendEnabled: true,
     });
 
-    expect(result).toHaveLength(2);
-    expect(result[0].filePath.split("/").pop()).toBe("a.jpg");
+    expect(result.map(item => item.filePath)).toEqual(["/mock/avatar.png", "/mock/avatars/a.jpg", "/mock/avatars/b.jpg"]);
   });
 });

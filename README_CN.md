@@ -10,7 +10,11 @@ Stella 用 OpenClaw 原生生图，按人设拍出外观一致的自拍和照片
 
 默认 `google/gemini-3-pro-image`；模型支持时默认 2K、单图、不指定画幅。Stella 不额外保存生成图片，即使用户明确要求副本。
 
+[3.0 升级说明](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md) · [安全反馈](SECURITY.md) · [MIT-0](LICENSE)
+
 ## 安装
+
+**安装时必须为每个 Agent 配置主头像。** 请自行准备本地图片，并在对应工作区的 `IDENTITY.md` 中设置 `Avatar`。Stella 每次生图前都会校验主头像，不会创建或修改 `IDENTITY.md`，也不会生成或替换头像。
 
 ```bash
 clawhub install stella-selfie
@@ -42,33 +46,31 @@ clawhub install stella-selfie
 | --- | --- | --- |
 | `model` | `google/gemini-3-pro-image` | 宿主已声明、且支持参考图编辑的原生图片模型 |
 | `AvatarBlendEnabled` | `true` | 是否融合 `AvatarsDir` 里的额外参考图；`false` 时只用主图 `Avatar` |
-| `AvatarMaxRefs` | `3` | 最多融合多少张本地参考图，上限为所选模型的 `maxInputImages` |
+| `AvatarMaxRefs` | `3` | 包含主头像。单参考图模型请设为 `1`。上限取 `16` 与模型 `maxInputImages` 中较小者，模型未声明时上限为 `5` |
 | `AvatarAllowedRoots` | 工作区 `assets/`、`avatars/` | 非空绝对目录数组，**替换**默认允许根 |
 
 `AvatarBlendEnabled` / `AvatarMaxRefs` / `AvatarAllowedRoots` 仍可读旧环境变量。优先级：config → 进程 env → skill env → 默认值。指向工作区外的符号链接 / junction 不会自动授权其目标。
 
 ### 2. IDENTITY.md
 
-在实际 Agent 工作区写入：
+将主头像放到 Agent 工作区的 `assets/avatar-main.png`，也可以使用其他已授权路径。在 `IDENTITY.md` 中保留一行 `Avatar` 和最多一行 `AvatarsDir`。已有空白占位行时直接填入路径，重复声明会停止生图。如有行尾注释，请在 `#` 前加空格。
 
 ```markdown
 Avatar: ./assets/avatar-main.png
-AvatarsDir: ./avatars
 ```
 
-- `Avatar`：主参考图。一张有效本地图即可。
-- `AvatarsDir`：同一角色、不同风格/场景/穿搭的额外参考图，可选。
+- `Avatar` 必填。之前只配置了 `AvatarsDir` 的用户，可以直接选用其中一张照片，例如 `Avatar: ./avatars/main.jpg`。
+- `AvatarsDir` 可选。如需补充同一角色的其他照片，可另加一行 `AvatarsDir: ./avatars`。即使目录中有可用图片，主头像缺失或无效时也会停止生图。
+- `AvatarsURLs` 会被忽略，只使用已授权的本地图片。
 
-`AvatarsURLs` 会被忽略，只使用授权的本地文件。
+### 3. 图片要求
 
-### 3. 参考图片
-
-把参考照片放到 `AvatarsDir` 配置的路径下：
+以下要求适用于主头像和可选的补充参考图。
 
 - JPEG / PNG / WebP，签名匹配，每张不超过 20 MiB
 - 须为同一角色，关键特征稳定
 - 不同风格、场景、穿搭和表情更有助于一致性
-- 主图优先、真实路径去重；额外图按 `birthtime` 优先，再 `mtime` / `ctime`，新到旧
+- 主头像始终排在第一位，按真实路径去重。额外图片按 `birthtime` 优先，再 `mtime` / `ctime`，新到旧
 
 聊天快照会保留校验后的输入，但原生图片工具可能在上传前缩放或重新编码参考图，从而改变尺寸、格式和细节，不保证原始字节上传。宿主媒体限制、Stella 的 20 MiB 校验、以及请求的成品分辨率分开管理。同宿主 plugin 路径会直接传递校验后的 Buffer，不经过聊天工具的这一步优化。
 
@@ -110,27 +112,17 @@ is incomplete, explain what is missing before generating or sending an image.
 
 ### 与时间线及人设先验联动
 
-用户只说「发张自拍 / 发张照片 / 想看看你」，没给场景细节（文档里叫 `Sparse`）；或者明确回指当前会话里刚刚解析过的某个场景。这时如果环境里有 `timeline_resolve`（或当前回合已注入包含完整视觉字段 `location`、`activity`、`appearance` 的新鲜 Her v3.0 `[TIMELINE_ACTIVE_SCENE]` 块，可直接复用而免去额外工具调用），Stella 会尽量按「现在」补全画面，让照片看起来像刚拍的：
+- **“发张自拍。”** 这类没给场景细节的请求称为 `Sparse`。只有宿主在当前回合注入的 Her v3.0 `[TIMELINE_ACTIVE_SCENE]` 包含可用的地点 `location`、活动 `activity` 和外观 `appearance`，才直接复用。否则可以通过 `timeline_resolve` 查询当前场景。
+- **“刚才那个咖啡馆，来一张。”** 优先复用本次会话中明确对应的场景。需要重新查询时，沿用用户指明的时间或事件，不用当前场景替代过去的场景。
+- **“在海边拍张镜子自拍。”** 独立请求里已经指定地点、穿搭、活动或镜头时，跳过时间线查询。
 
-- **和刚才说的时刻对得上**：聊天里说她在书房整理工作，自拍也会尽量还是那个书房、那件衣服、那个状态。
-- **没给细节也能补全**：地点、活动、情绪、穿着、时段可以自动填上，不必自己把提示词写全。
-- **细节更像随手拍**：窗边座位、桌面物件、街边栏杆、咖啡杯，而不是空洞的模板图。
-- **同一场景可以有不同光和构图**：同样是「下午在咖啡馆」，靠窗逆光、室内暖光、手持近景，其实是完全不同的画面。
-- **用户已经指定的内容优先**：已经指定地点、穿着、风格或镜头时，直接按你的要求来，时间线不覆盖。
-- 没有时间线也不影响正常使用，只是没有这些增强。
+会话 Agent 按用户明确要求、所选时间线场景、可选的 `persona/PERSONA_PROFILE.md` 视觉偏好、日常默认值的顺序补全画面。例如“刚才那个咖啡馆，换件红色上衣，前置近拍”，Agent 会保留咖啡馆、替换旧穿搭，去掉手机、鞋裤和房间全景。用户指定的反差风格优先于人设默认风格。
 
-提示词融合遵循四级优先级：**用户明确要求 > 活跃时间线场景 > 可选 `persona/PERSONA_PROFILE.md` 审美/穿搭/环境先验 > 通用回退**。工作区存在 `persona/PERSONA_PROFILE.md` 时，聊天准备阶段会只读加载并无损叠加 `aesthetic_bias` 与 `style_constraints`（无时间线的 Sparse 请求也可回退其默认穿搭与环境），文件缺失时静默降级；仅在用户明确要求与默认审美冲突的反差风格时传 `skipPersonaOverlay: true`。
+可选的只读命令 `persona <agentId>` 提供视觉偏好。`prepare` 原样传递 Agent 写好的最终提示词，无需再传时间线数据或风格开关。
 
-时间线可选，只做尽力增强。工具缺失、失败或空数据时回退默认规则。城市和时间只是场景锚点，不能证明真实天气；Stella 没有启用搜索 grounding。详细规则见 [timeline 说明](references/timeline-integration.md)。
+时间线不可用或数据无效时，保留用户要求，用兼容的默认值补全。仅凭城市和时间无法确认实际天气，Stella 不会主动查询天气。详细规则见 [timeline 说明](references/timeline-integration.md)。
 
-### 首次头像初始化（Bootstrap Avatar Mode）
-
-仅当 Agent 的 `IDENTITY.md` 尚无有效 `Avatar:` 时（例如 `Zhuang-Yan` 的 `persona_lifecycle_v2` 事件触发 `avatar_missing === true` 并提供 `avatar_prompt_seed`），可使用显式两步初始化流程：
-
-1. `bootstrap-prepare` 基于 `avatar_prompt_seed`（缺失字段可从 `persona/PERSONA_PROFILE.md` 回填）构造文生图 `toolInput`。
-2. `bootstrap-commit` 校验生成图片并安全写入工作区 `assets/`，仅定点更新 `IDENTITY.md` 的 `Avatar:` 行，其余字段原样保留。
-
-已有有效头像时默认拒绝覆盖（`AVATAR_ALREADY_EXISTS`），以保护现有人格头像。
+### 聊天交付
 
 辅助脚本校验参考图并准备原生 `image_generate` 参数。聊天必须使用当前会话的实际 Agent，不会回退到 `main`。宿主异步生成并交付到当前会话。参考图临时快照在工具读取后、于本次请求内清理。准备失败会清理本次创建的文件，包括部分写入的文件，无法清理时报告目录供明确清理。不增加轮询、二次发送、跨渠道目标、批量或 Stella 重试。附件保留期由宿主管理，不承诺永久可用。
 
@@ -140,14 +132,21 @@ is incomplete, explain what is missing before generating or sending an image.
 
 接入说明见 [同进程适配](references/plugin-integration.md)。调用方 plugin 不在本仓库。
 
-## 2.0 说明
+## 升级到 3.0
+
+从 2.x 升级时，如果之前只靠目录里的图片生图，请先从中选一张设置为 `Avatar`。其他变更和本地验证步骤见[升级说明](CHANGELOG.md)和[贡献指南](CONTRIBUTING.md)。
+
+### 早期版本
 
 已退役：skill 自带的 fal / laozhang SDK 和 skill 专用 key 安装、旧 sender、`channel` / `target` / `--save-dir` / `count`、生成图片备份和素材库管理。宿主原生 fal、OpenAI、MiniMax 等能做参考图编辑的模型可用 `config.model` 选择。删掉旧 `Provider` 字段，改用 `config.model`。重复请求会发起新生成。
 
+## 本地开发
+
 ```sh
-npm ci
+npm ci --ignore-scripts
 npm run build
 npm test
+npm run verify:bundle
 npm run smoke -- --agent main
 npm run sync:local -- --agent main
 # 也可明确指定安装作用域：

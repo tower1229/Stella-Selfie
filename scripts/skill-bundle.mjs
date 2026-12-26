@@ -10,7 +10,7 @@ export const RUNTIME_FILES = [
   "references/plugin-integration.md",
   "templates/SOUL.fragment.md",
   ...[
-    "avatars", "chat", "errors", "identity", "images", "native-cli", "persona-style", "plugin", "skill",
+    "avatars", "chat", "errors", "identity", "images", "native-cli", "persona-style", "plugin", "reference-snapshots", "skill",
   ].map((name) => `dist/scripts/${name}.js`),
 ];
 

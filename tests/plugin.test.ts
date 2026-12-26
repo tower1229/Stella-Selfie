@@ -95,12 +95,39 @@ describe("plugin native in-memory integration", () => {
     expect(await call()).toMatchObject({ ok: true });
     expect(warnings.join("\n")).toContain("AvatarsDir not found");
   });
-  it("supports additional-only references and deduplicates a main reference in the same directory", async () => {
-    fs.writeFileSync(path.join(workspace, "IDENTITY.md"), "AvatarsDir: assets\n");
+  it.each(["", "Avatar:", "Avatar: assets/missing.png", "Avatar: assets/broken.png", "Avatar: private.png"])(
+    "requires a valid authorized Avatar even with usable extra images (%s)", async line => {
+      fs.writeFileSync(path.join(workspace, "private.png"), png);
+      fs.writeFileSync(path.join(workspace, "assets/broken.png"), "invalid");
+      const identity = `${line}\nAvatarsDir: assets\n`;
+      fs.writeFileSync(path.join(workspace, "IDENTITY.md"), identity);
+      expect(await call()).toMatchObject({ ok: false, error: {
+        code: "NO_VALID_REFERENCE", stage: "reference", generationOutcome: "not_started",
+        actionHint: expect.stringContaining("Avatar"),
+      } });
+      expect(generate).not.toHaveBeenCalled();
+      expect(fs.readFileSync(path.join(workspace, "IDENTITY.md"), "utf8")).toBe(identity);
+      expect(fs.readFileSync(path.join(workspace, "assets/main.png"))).toEqual(png);
+    },
+  );
+  it("rejects ambiguous identity without choosing an image or rewriting the file", async () => {
+    const identity = "Avatar: assets/main.png\n- **Avatar:** assets/private.png\n";
+    const file = path.join(workspace, "IDENTITY.md");
+    fs.writeFileSync(file, identity);
+    const result = await call();
+    expect(result).toMatchObject({ ok: false, error: {
+      code: "IDENTITY_UNREADABLE", message: expect.stringContaining("Duplicate Avatar"),
+      stage: "reference", generationOutcome: "not_started",
+    } });
+    expect(JSON.stringify(result)).not.toContain("private.png");
+    expect(generate).not.toHaveBeenCalled();
+    expect(fs.readFileSync(file, "utf8")).toBe(identity);
+  });
+  it("deduplicates a main reference in the same directory", async () => {
+    fs.appendFileSync(path.join(workspace, "IDENTITY.md"), "AvatarsDir: assets\n");
     expect(await call()).toMatchObject({ ok: true });
-    fs.appendFileSync(path.join(workspace, "IDENTITY.md"), "Avatar: assets/main.png\n");
-    await call();
-    expect(generate.mock.calls[1][0].inputImages).toHaveLength(1);
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect(generate.mock.calls[0][0].inputImages).toHaveLength(1);
   });
   it("keeps blend disabled main-only even if valid extra pictures exist", async () => {
     options({ AvatarBlendEnabled: false });

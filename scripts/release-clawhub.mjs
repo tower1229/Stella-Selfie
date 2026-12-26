@@ -6,12 +6,27 @@ import { prepareSkillBundle } from "./skill-bundle.mjs";
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-function quoteWin(arg) {
-  // Minimal, practical quoting for cmd.exe parsing.
-  // Wrap in double quotes if it contains spaces/special chars, and escape internal quotes.
-  const s = String(arg);
-  const escaped = s.replace(/"/g, '\\"');
-  return /[ \t&()^<>|]/.test(escaped) ? `"${escaped}"` : escaped;
+// npm's Windows .cmd shims require a shell. Invoke their package entry
+// directly so multiline changelogs and quoted paths remain single arguments.
+function windowsCommand(cmd) {
+  const packageName = cmd === "npx" ? "npm" : cmd;
+  for (const dir of (process.env.PATH ?? "").split(path.delimiter)) {
+    if (!path.isAbsolute(dir)) continue;
+    const exe = path.join(dir, `${cmd}.exe`);
+    if (fs.existsSync(exe)) return [exe];
+    if (cmd === "git" || !fs.existsSync(path.join(dir, `${cmd}.cmd`))) continue;
+    const modules = path.basename(dir) === ".bin" ? path.dirname(dir) : path.join(dir, "node_modules");
+    const pkg = path.join(modules, packageName);
+    const manifest = path.join(pkg, "package.json");
+    if (!fs.existsSync(manifest)) continue;
+    const { bin } = JSON.parse(fs.readFileSync(manifest, "utf8"));
+    const relative = typeof bin === "string" ? bin : bin?.[cmd];
+    if (typeof relative !== "string") continue;
+    const entry = path.resolve(pkg, relative);
+    if (entry.startsWith(pkg + path.sep) && fs.existsSync(entry)) return [process.execPath, entry];
+  }
+  // Leave native launchers on the standard executable lookup path.
+  return [cmd];
 }
 
 function usage(exitCode = 0) {
@@ -24,7 +39,7 @@ Behavior:
   - Runs unit tests (npm test) unless --skip-test
   - Builds and stages an explicit runtime-only bundle with a SHA-256 manifest
   - --prepare-only stops after staging, without contacting ClawHub
-  - If --changelog is not provided, generates one from git history
+  - Defaults to the matching CHANGELOG.md summary, then git history
   - Publishes this repo as a ClawHub skill using:
       slug: stella-selfie
       name: "Stella Selfie"
@@ -40,10 +55,13 @@ function parseArgs(argv) {
   const out = { changelog: "", tag: "latest", skipTest: false, prepareOnly: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === "--changelog") {
-      out.changelog = argv[++i] ?? "";
-    } else if (a === "--tag") {
-      out.tag = argv[++i] ?? "latest";
+    if (a === "--changelog" || a === "--tag") {
+      const value = argv[++i];
+      if (!value?.trim() || value.startsWith("--") || value === "-h") {
+        console.error(`Missing value for ${a}.`);
+        usage(2);
+      }
+      out[a.slice(2)] = value;
     } else if (a === "--skip-test") {
       out.skipTest = true;
     } else if (a === "--prepare-only") {
@@ -59,9 +77,9 @@ function parseArgs(argv) {
 }
 
 function command(cmd, args, opts = {}) {
-  const isWin = process.platform === "win32";
-  return spawnSync(isWin ? [cmd, ...args].map(quoteWin).join(" ") : cmd, isWin ? [] : args, {
-    cwd: ROOT_DIR, shell: isWin, ...opts,
+  const [executable, ...prefix] = process.platform === "win32" ? windowsCommand(cmd) : [cmd];
+  return spawnSync(executable, [...prefix, ...args], {
+    cwd: ROOT_DIR, shell: false, windowsHide: true, ...opts,
   });
 }
 
@@ -89,7 +107,18 @@ function commitSubjects(args) {
 }
 
 function generateChangelog(version) {
-  // Prefer commits since last tag; fallback to recent commit subjects; final fallback to a simple release line.
+  // Use only the version's introduction. Migration steps and older versions stay in the repo.
+  const notes = path.join(ROOT_DIR, "CHANGELOG.md");
+  if (fs.existsSync(notes)) {
+    const sections = fs.readFileSync(notes, "utf8").split(/^##[ \t]+/m).slice(1);
+    for (const section of sections) {
+      const [heading, ...body] = section.split(/\r?\n/);
+      if (heading.split(/\s+/)[0] !== version) continue;
+      const summary = body.join("\n").split(/^###\s/m, 1)[0].trim();
+      if (summary) return summary;
+    }
+  }
+  // Older versions may only have git history.
   if (!canRun("git")) return `Release v${version}`;
 
   const lastTag = runCapture("git", ["describe", "--tags", "--abbrev=0"]);

@@ -1,6 +1,6 @@
 {
   "name": "stella-selfie",
-  "version": "2.1.0",
+  "version": "3.0.0",
   "description": "Persona-consistent native images for the current OpenClaw conversation and same-host plugins.",
   "keywords": [
     "openclaw",
@@ -14,9 +14,9 @@
   "license": "MIT-0",
   "repository": {
     "type": "git",
-    "url": "https://github.com/tower1229/Stella"
+    "url": "https://github.com/tower1229/Stella-Selfie"
   },
-  "homepage": "https://github.com/tower1229/Stella#readme",
+  "homepage": "https://github.com/tower1229/Stella-Selfie#readme",
   "engines": {
     "node": ">=24.22.1 <25 || >=26.12.1"
   },
@@ -24,6 +24,7 @@
     "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.json",
     "test": "vitest run",
     "test:watch": "vitest",
+    "verify:bundle": "node ./scripts/verify-bundle.mjs",
     "smoke": "npm run build && node dist/scripts/smoke.js",
     "sync:local": "node ./scripts/sync-local-openclaw.mjs",
     "release:clawhub": "node ./scripts/release-clawhub.mjs"

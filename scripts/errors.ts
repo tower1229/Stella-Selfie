@@ -8,9 +8,8 @@ const LOCAL_ACTION_HINTS = {
   INPUT_INVALID: "请检查请求字段、分辨率和画幅。",
   CONFIG_INVALID: "请检查 Stella 的模型、参考图数量及授权目录配置。",
   AGENT_NOT_FOUND: "请检查绑定的 Agent ID 是否存在。",
-  IDENTITY_UNREADABLE: "请检查绑定 Agent 的工作区与 IDENTITY.md。",
-  NO_VALID_REFERENCE: "请在授权目录中提供至少一张有效的 JPEG、PNG 或 WebP 参考图。",
-  AVATAR_ALREADY_EXISTS: "当前 IDENTITY.md 已存在有效 Avatar，默认拒绝覆盖以免破坏现有人格头像。",
+  IDENTITY_UNREADABLE: "请检查绑定 Agent 的工作区和 IDENTITY.md，确保只有一行 Avatar，最多一行 AvatarsDir。",
+  NO_VALID_REFERENCE: "请在当前 Agent 的 IDENTITY.md 中设置 Avatar，指向授权目录内不超过 20 MiB 的有效 JPEG、PNG 或 WebP 主头像。AvatarsDir 仅可提供补充参考图。",
   OUTPUT_INVALID: "请由调用方决定是否重新请求；不要假定结果未生成。",
 } as const;
 

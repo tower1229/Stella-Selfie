@@ -1,5 +1,6 @@
 import * as fs from "fs";
 import * as path from "path";
+import { InputError } from "./errors";
 
 export interface IdentityConfig {
   avatar: string | null;
@@ -27,10 +28,12 @@ function resolvePath(value: string, workspaceRoot: string): string {
  */
 function parseLine(line: string): [string, string] | null {
   const match = line.match(
-    /^(?:[-*]\s*)?(?:\*{1,2})?([A-Za-z][A-Za-z0-9_]*)\*{0,2}:\*{0,2}\s*(.+?)\s*(?:#.*)?$/
+    /^(?:[-*]\s*)?(?:\*{1,2})?([A-Za-z][A-Za-z0-9_]*)\*{0,2}:\*{0,2}(.*)$/
   );
   if (!match) return null;
-  return [match[1], match[2]];
+  // A hash inside a path is literal. Only a whitespace-separated hash starts a comment.
+  const value = match[2].split(/\s#/, 1)[0].trim();
+  return [match[1], value];
 }
 
 /**
@@ -49,21 +52,23 @@ export function parseIdentity(
   const content = fs.readFileSync(identityPath, "utf-8");
   const lines = content.split("\n");
 
-  let avatar: string | null = null;
-  let avatarsDir: string | null = null;
-
+  const fields = new Map<string, string>();
   for (const line of lines) {
     const parsed = parseLine(line.trim());
     if (!parsed) continue;
-
     const [key, value] = parsed;
-
-    if (key === "Avatar") {
-      avatar = resolvePath(value, workspaceRoot);
-    } else if (key === "AvatarsDir") {
-      avatarsDir = resolvePath(value, workspaceRoot);
+    if (key !== "Avatar" && key !== "AvatarsDir") continue;
+    // A blank placeholder plus a populated entry is still ambiguous to editors.
+    if (fields.has(key)) {
+      throw new InputError("IDENTITY_UNREADABLE", `Duplicate ${key} in IDENTITY.md. Keep only one ${key} line.`);
     }
+    fields.set(key, value);
   }
 
-  return { avatar, avatarsDir };
+  const avatar = fields.get("Avatar");
+  const avatarsDir = fields.get("AvatarsDir");
+  return {
+    avatar: avatar ? resolvePath(avatar, workspaceRoot) : null,
+    avatarsDir: avatarsDir ? resolvePath(avatarsDir, workspaceRoot) : null,
+  };
 }

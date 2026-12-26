@@ -58,10 +58,6 @@ describe("persona-style read-only parser (SF-1)", () => {
     expect(parsed).toEqual({
       found: true,
       home_city: "Hangzhou",
-      display_name: "Stella",
-      age: "26",
-      gender: "Female",
-      life_stage: "young_professional",
       base_environment: "采光极佳的个人温馨公寓",
       aesthetic_bias: "暖阳自然胶片感",
       default_home_style: "浅米色针织家居服",
@@ -71,6 +67,11 @@ describe("persona-style read-only parser (SF-1)", () => {
       appearance_priority: "自然干净与舒适质感",
     });
     expect(hasPersonaVisualHints(parsed)).toBe(true);
+  });
+
+  it("returns no hints for identity-only or unrelated profile fields", () => {
+    const profile = "## Identity\n- display_name: name\n- age: 26\n- gender: Female\n- life_stage: private\n";
+    expect(parsePersonaVisualStyle(profile)).toEqual({ found: false, style_constraints: [] });
   });
 
   it("supports inline bracket lists, bold keys, and fenced YAML blocks", () => {
