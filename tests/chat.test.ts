@@ -207,8 +207,103 @@ describe("native chat preparation", () => {
     expect(() => prepareChat(request, state)).toThrow("real directories");
     expect(fs.readdirSync(outside)).toEqual([]);
   });
+  it("prepares and releases more than 5 references when the selected provider supports them", () => {
+    state.skills = { entries: { "stella-selfie": { config: { AvatarMaxRefs: 6 } } } };
+    state.providers = [{ id: "google", models: ["gemini-3-pro-image"], capabilities: { edit: { enabled: true, maxInputImages: 10 }, geometry: { resolutions: ["1K", "2K", "4K"] } } }];
+    fs.mkdirSync(path.join(root, "avatars"), { recursive: true });
+    for (let i = 1; i <= 5; i++) fs.writeFileSync(path.join(root, "avatars", `extra-${i}.png`), png);
+    fs.appendFileSync(path.join(root, "IDENTITY.md"), "AvatarsDir: avatars\n");
+    const result = prepareChat(request, state);
+    expect(result.toolInput.images).toHaveLength(6);
+    expect(result.toolInput.images.map(file => path.basename(file))).toEqual([
+      "ref-0.png", "ref-1.png", "ref-2.png", "ref-3.png", "ref-4.png", "ref-5.png",
+    ]);
+    expect(releaseReferences(state.agents[0], result.referenceToken).released).toBe(true);
+    expect(fs.readdirSync(path.join(root, "stella-selfie/.references"))).toEqual([]);
+  });
   it("rejects legacy CLI invocation before any host query", async () => {
     await expect(runSkill(["--prompt", "x", "--channel", "telegram", "--target", "x", "--save-dir", "x"])).rejects.toThrow("Legacy targets");
+  });
+  it("routes prepare, release, bootstrap-prepare, bootstrap-commit, and invalid JSON errors through runSkill", async () => {
+    const fakeCli = path.join(root, "fake-openclaw.cjs");
+    const fakeState = {
+      agents: state.agents,
+      skills: {},
+      providers: state.providers,
+    };
+    fs.writeFileSync(
+      fakeCli,
+      `
+const args = process.argv.slice(2).join(" ");
+const state = ${JSON.stringify(fakeState)};
+if (args === "agents list --json") process.stdout.write(JSON.stringify(state.agents));
+else if (args === "config get skills --json") process.stdout.write(JSON.stringify(state.skills));
+else if (args.startsWith("infer image providers")) process.stdout.write(JSON.stringify({ providers: state.providers }));
+else { process.stderr.write("unexpected args"); process.exit(1); }
+`,
+      "utf8",
+    );
+    vi.stubEnv("OPENCLAW_CLI_PATH", fakeCli);
+
+    // Invalid JSON / non-object / missing agentId / oversized file
+    const badJson = path.join(root, "bad.json");
+    fs.writeFileSync(badJson, "{not-json", "utf8");
+    await expect(runSkill(["prepare", badJson])).rejects.toThrow("Invalid request JSON");
+
+    const arrayJson = path.join(root, "array.json");
+    fs.writeFileSync(arrayJson, "[]", "utf8");
+    await expect(runSkill(["prepare", arrayJson])).rejects.toThrow("actual conversation Agent");
+
+    const noAgent = path.join(root, "no-agent.json");
+    fs.writeFileSync(noAgent, JSON.stringify({ schemaVersion: 1, prompt: "hi" }), "utf8");
+    await expect(runSkill(["prepare", noAgent])).rejects.toThrow("actual conversation Agent");
+    await expect(runSkill(["bootstrap-prepare", noAgent])).rejects.toThrow("actual conversation Agent");
+    await expect(runSkill(["bootstrap-commit", noAgent])).rejects.toThrow("actual conversation Agent");
+
+    const bigFile = path.join(root, "big.json");
+    fs.writeFileSync(bigFile, Buffer.alloc(2 * 1024 * 1024 + 1, 0x20));
+    await expect(runSkill(["prepare", bigFile])).rejects.toThrow("2 MiB");
+
+    // prepare + release end-to-end
+    const prepFile = path.join(root, "prep.json");
+    fs.writeFileSync(prepFile, JSON.stringify(request), "utf8");
+    const prepared = await runSkill(["prepare", prepFile]) as { ok: boolean; referenceToken: string };
+    expect(prepared.ok).toBe(true);
+    await expect(runSkill(["release", "missing-agent", prepared.referenceToken])).rejects.toThrow("does not exist");
+    const released = await runSkill(["release", "persona", prepared.referenceToken]) as { ok: boolean; released: boolean };
+    expect(released).toEqual({ schemaVersion: 1, ok: true, released: true });
+
+    // bootstrap-prepare + bootstrap-commit end-to-end (clear existing avatar first)
+    fs.writeFileSync(path.join(root, "IDENTITY.md"), "- Name: Persona\n- Avatar:\n", "utf8");
+    const bootPrepFile = path.join(root, "boot-prep.json");
+    fs.writeFileSync(
+      bootPrepFile,
+      JSON.stringify({ schemaVersion: 1, agentId: "persona", avatar_prompt_seed: { display_name: "Persona", age: "25" } }),
+      "utf8",
+    );
+    const bootPrepared = await runSkill(["bootstrap-prepare", bootPrepFile]) as { ok: boolean; mode: string; toolInput: { prompt: string } };
+    expect(bootPrepared.ok).toBe(true);
+    expect(bootPrepared.mode).toBe("bootstrap");
+    expect(bootPrepared.toolInput.prompt).toContain("25-year-old");
+
+    const generated = path.join(root, "generated.png");
+    fs.writeFileSync(generated, png);
+    const bootCommitFile = path.join(root, "boot-commit.json");
+    fs.writeFileSync(
+      bootCommitFile,
+      JSON.stringify({ schemaVersion: 1, agentId: "persona", sourceImagePath: generated }),
+      "utf8",
+    );
+    const committed = await runSkill(["bootstrap-commit", bootCommitFile]) as { ok: boolean; avatarRelativePath: string };
+    expect(committed).toMatchObject({ ok: true, avatarRelativePath: "./assets/avatar-main.png" });
+
+    const missingAgentCommit = path.join(root, "boot-commit-missing.json");
+    fs.writeFileSync(
+      missingAgentCommit,
+      JSON.stringify({ schemaVersion: 1, agentId: "unknown", sourceImagePath: generated }),
+      "utf8",
+    );
+    await expect(runSkill(["bootstrap-commit", missingAgentCommit])).rejects.toThrow("does not exist");
   });
 });
 

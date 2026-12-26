@@ -149,4 +149,71 @@ describe("selfie/timeline documentation contract", () => {
     expect(readmeCn).not.toContain("Stella 用 Google 官方原生图片生成");
     expect(plugin).not.toContain("Select only a model declared by the native Google provider");
   });
+
+  it("enforces first-person front-camera POV and framing crop rules for direct selfies", () => {
+    const skill = readRepoFile("SKILL.md");
+    const timelineDoc = readRepoFile("references", "timeline-integration.md");
+    const smoke = readRepoFile("scripts", "smoke.ts");
+
+    expect(skill).toContain("A first-person front-camera POV selfie of this person taken at arm's length");
+    expect(skill).toContain("close-up to chest-up framing, looking directly into the lens, no phone or selfie-taking hand visible in frame.");
+    expect(skill).toContain("Never describe holding a phone, extending an arm to take the selfie");
+    expect(skill).toContain("Actively omit lower-body garments");
+
+    expect(timelineDoc).toContain("drop lower-body garments");
+    expect(timelineDoc).toContain('never carry timeline activity text about "taking a selfie" or "holding a phone"');
+    expect(timelineDoc).toContain("A first-person front-camera POV selfie of this person taken at arm's length");
+    expect(timelineDoc).toContain("no phone or selfie-taking hand visible in frame");
+
+    expect(smoke).toContain("A first-person front-camera POV selfie of this person taken at arm's length");
+    expect(smoke).toContain("no phone or selfie-taking hand visible in frame");
+  });
+
+  it("enforces silent execution without leaking internal workflow narration", () => {
+    const skill = readRepoFile("SKILL.md");
+    const timelineDoc = readRepoFile("references", "timeline-integration.md");
+
+    expect(skill).toContain("### Silent Execution (Persona Immersion)");
+    expect(skill).toContain("Do **not** send step-by-step progress narration before tool batches");
+    expect(skill).toContain("Never mention internal mechanics in normal user-facing replies");
+    expect(skill).toContain("Send no intermediate messages during the initiating turn.");
+
+    expect(timelineDoc).toContain("Calling or reusing `timeline_resolve` is a silent background step");
+    expect(timelineDoc).toContain("do not narrate timeline lookups, scene syncs, or fallback details to the user");
+  });
+
+  it("documents 4-level prompt fusion, [TIMELINE_ACTIVE_SCENE] reuse, and bootstrap avatar mode", () => {
+    const skill = readRepoFile("SKILL.md");
+    const timelineDoc = readRepoFile("references", "timeline-integration.md");
+    const readme = readRepoFile("README.md");
+    const readmeCn = readRepoFile("README_CN.md");
+
+    expect(skill).toContain("explicit user requirements > active timeline scene > `persona/PERSONA_PROFILE.md`");
+    expect(skill).toContain("[TIMELINE_ACTIVE_SCENE]");
+    expect(skill).toContain('timeline_resolve({ query: "现在" })');
+    expect(skill).toContain("## Bootstrap Avatar Mode (Persona Initialization)");
+    expect(skill).toContain("avatar_prompt_seed");
+    expect(skill).toContain("bootstrap-prepare");
+    expect(skill).toContain("bootstrap-commit");
+    expect(skill).toContain("sourceImagePath");
+    expect(skill).toContain("forceOverwrite");
+    expect(skill).toContain("AVATAR_ALREADY_EXISTS");
+    expect(skill).toContain("timelineActiveScene");
+    expect(skill).toContain("sceneKind");
+    expect(skill).toContain("skipPersonaOverlay");
+
+    expect(timelineDoc).toContain("persona/PERSONA_PROFILE.md");
+    expect(timelineDoc).toContain("aesthetic_bias");
+    expect(timelineDoc).toContain("style_constraints");
+    expect(timelineDoc).toContain("[TIMELINE_ACTIVE_SCENE]");
+    expect(timelineDoc).toContain('timeline_resolve({ query: "现在" })');
+
+    for (const doc of [readme, readmeCn]) {
+      expect(doc).toContain("PERSONA_PROFILE.md");
+      expect(doc).toContain("[TIMELINE_ACTIVE_SCENE]");
+      expect(doc).toContain("bootstrap-prepare");
+      expect(doc).toContain("bootstrap-commit");
+      expect(doc).toContain("AVATAR_ALREADY_EXISTS");
+    }
+  });
 });

@@ -21,7 +21,7 @@
 | 发布 | 调用方自己预览、存储及发布；生成并不自动授权发布 |
 | 人物绑定 | 调用方配置 agentId，未配置精确选择 main；不存在就报错，不切到其他 Agent |
 | 普通聊天身份 | 使用当前请求会话 Agent，与 plugin 的 main 缺省规则不同 |
-| 提示词 | 调用方按 Stella 格式给完整 prompt；执行层不改写、不补场景、不额外看图生成描述 |
+| 提示词 | 同宿主 plugin 路径原样传递调用方完整 prompt，不改写、不额外看图生成描述；普通聊天 `prepareChat` 路径支持只读读取 `persona/PERSONA_PROFILE.md` 无损叠加审美/约束（可通过 `skipPersonaOverlay: true` 关闭）以及 `sparse` / timeline 场景的四级提示词融合 |
 | 数量 | 一次只生成一张；不提供批量、部分成功或自动补图 |
 | 返回时机 | 调用方 await 单次生成完成，拿图片字节或明确错误；不新增任务 ID/状态查询/领取接口 |
 | 重试 | Stella 不追加生成重试，不自动补图，不因后处理失败重新生成；宿主/provider 内部策略分别看待 |
@@ -60,7 +60,7 @@
 {
   "schemaVersion": 1,
   "agentId": "main",
-  "prompt": "A selfie of this person, sitting by a cafe window, looking into the lens.",
+  "prompt": "A first-person front-camera POV selfie of this person taken at arm's length, seated by a cafe window, close-up to chest-up framing, looking directly into the lens, no phone or selfie-taking hand visible in frame.",
   "aspectRatio": "3:4"
 }
 ```
@@ -102,7 +102,7 @@ prompt 必填；agentId 可省略，缺省 main；resolution 可省略，仅当�
 
 stage 为 validate/reference/generate；generationOutcome 为 not_started/succeeded/unknown。生成异常保守标记 unknown，不声称供应商一定未生成、取消或未计费；输出与要求不符时生成可能已完成，标记 succeeded 并报 OUTPUT_INVALID，不补生图。
 
-保留认证、权限、限流、安全拒绝、超时和上游不可用等分类及可操作提示；本地校验另区分 INPUT_INVALID、CONFIG_INVALID、AGENT_NOT_FOUND、IDENTITY_UNREADABLE、NO_VALID_REFERENCE。错误不暴露原始响应、key、stack，也不建议切换已退役供应商。
+保留认证、权限、限流、安全拒绝、超时和上游不可用等分类及可操作提示；本地校验另区分 INPUT_INVALID、CONFIG_INVALID、AGENT_NOT_FOUND、IDENTITY_UNREADABLE、NO_VALID_REFERENCE、AVATAR_ALREADY_EXISTS。错误不暴露原始响应、key、stack，也不建议切换已退役供应商。
 
 调用方等待预算须覆盖宿主生成时限，不由短 RPC 超时提前切断正常生成。Stella 只调用一次 runtime，不在外层追加重试；宿主内部网络请求策略不等于 Stella 重试。
 
@@ -132,8 +132,8 @@ AvatarBlendEnabled / AvatarMaxRefs / AvatarAllowedRoots 兼容旧环境配置，
 ### 提示词
 
 - 保留 mirror / direct / third_person 三种模板、服装与全身/近景与表情的选择规则；用户明确镜头要求优先。无明确模式且 timeline 不可用时仍回退 mirror。
-- 基础格式：`A mirror selfie of this person, [context], showing full body reflection.`、`A selfie of this person, [context], looking into the lens.`、`A natural third-person photo of this person, [context], natural composition, not a selfie.`；允许既有 timeline 融合，不用逐字正则限制自然语言。
-- 拍摄主体为助手/绑定人物。明确自拍不得被 timeline 改成第三人称；普通聊天由当前 Agent 按 skill 组装，调用方根据任务及绑定资料组装；执行层原样传 prompt。
+- 基础格式：`A mirror selfie of this person, [context], showing full body reflection.`、`A first-person front-camera POV selfie of this person taken at arm's length, [context], close-up to chest-up framing, looking directly into the lens, no phone or selfie-taking hand visible in frame.`、`A natural third-person photo of this person, [context], natural composition, not a selfie.`；允许既有 timeline 融合，不用逐字正则限制自然语言。
+- 拍摄主体为助手/绑定人物。明确自拍不得被 timeline 改成第三人称；同宿主 plugin 路径原样传调用方 prompt；普通聊天 `prepareChat` 路径可只读读取 `persona/PERSONA_PROFILE.md` 进行审美/约束无损叠加，或在 `sparse` / timeline 场景下按四级优先级（用户明确要求 > 活跃时间线 > `PERSONA_PROFILE.md` > 通用回退）拼装提示词。
 - caption 仍是当前会话回复配文，不混入 prompt、不变成生成描述；调用方的发布配文由调用方管理。
 - 保留自然语言分辨率识别及明确 1K/2K/4K；仅当所选模型支持 resolution 时默认 2K。Google 旧路径本来就不指定 aspectRatio，本次保留默认行为。
 
@@ -179,7 +179,7 @@ scripts/chat.ts 复用 plugin 模块的参数、Agent 与参考图校验，通�
 
 - scripts/plugin.ts：稳定内存交接、Agent 绑定、按宿主 provider 能力校验、参考图 Buffer、单图输出验证、明确错误、不重试、不落盘。
 - scripts/images.ts / avatars.ts：每次调用显式授权根和诊断通道，避免并行 Agent 配置互相污染。
-- scripts/chat.ts / native-cli.ts / skill.ts：普通聊天 prepare/release、实际 Agent 路径、参考图快照和原生工具参数；不生成额外副本。
+- scripts/chat.ts / native-cli.ts / skill.ts / persona-style.ts：普通聊天 prepare/release、实际 Agent 路径、参考图快照、原生工具参数、只读 `persona/PERSONA_PROFILE.md` 解析与四级提示词融合、Her v3.0 `[TIMELINE_ACTIVE_SCENE]` 直接复用，以及首次头像初始化 `bootstrap-prepare` / `bootstrap-commit`（`AVATAR_ALREADY_EXISTS` 保护）；不生成额外副本。
 - references/plugin-integration.md：调用示例、成功/失败对象和调用方职责；发布白名单包含新模块与说明。
 - 相关单元测试及本机官方 runtime 模块的无网络兼容验证；真实 Google 生成与聊天完成回合的证据见 [验证记录](native-verification.md)。
 

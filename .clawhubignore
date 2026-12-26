@@ -20,5 +20,6 @@ dist/scripts/**
 !dist/scripts/identity.js
 !dist/scripts/images.js
 !dist/scripts/native-cli.js
+!dist/scripts/persona-style.js
 !dist/scripts/plugin.js
 !dist/scripts/skill.js

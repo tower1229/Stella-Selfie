@@ -96,7 +96,7 @@ is incomplete, explain what is missing before generating or sending an image.
 - “发张第三人称照片，3:4”
 - “让我看看你在海滩上的样子”
 
-用户明确提供的配文留在会话回复里，不混进提示词。
+用户明确提供的配文留在会话回复里，不混进提示词。直接自拍采用第一人称前置镜头视角（近景到胸部以上，画面中不出现手机或拿手机的手）。内部准备、发起生图与清理步骤均静默执行，正常回复不播报内部流程或诊断细节。
 
 ### 分辨率
 
@@ -108,9 +108,9 @@ is incomplete, explain what is missing before generating or sending an image.
 
 用户没提分辨率时不要写入请求；辅助脚本仅在所选模型支持时默认补 `2K`。只有用户明确指定画幅时才传入宽高比，不会从提示词里猜测。
 
-### 与时间线联动
+### 与时间线及人设先验联动
 
-用户只说「发张自拍 / 发张照片 / 想看看你」，没给场景细节（文档里叫 `Sparse`）；或者明确回指当前会话里刚刚解析过的某个场景。这时如果环境里有 `timeline_resolve`，Stella 会尽量按「现在」补全画面，让照片看起来像刚拍的：
+用户只说「发张自拍 / 发张照片 / 想看看你」，没给场景细节（文档里叫 `Sparse`）；或者明确回指当前会话里刚刚解析过的某个场景。这时如果环境里有 `timeline_resolve`（或当前回合已注入包含完整视觉字段 `location`、`activity`、`appearance` 的新鲜 Her v3.0 `[TIMELINE_ACTIVE_SCENE]` 块，可直接复用而免去额外工具调用），Stella 会尽量按「现在」补全画面，让照片看起来像刚拍的：
 
 - **和刚才说的时刻对得上**：聊天里说她在书房整理工作，自拍也会尽量还是那个书房、那件衣服、那个状态。
 - **没给细节也能补全**：地点、活动、情绪、穿着、时段可以自动填上，不必自己把提示词写全。
@@ -119,7 +119,18 @@ is incomplete, explain what is missing before generating or sending an image.
 - **用户已经指定的内容优先**：已经指定地点、穿着、风格或镜头时，直接按你的要求来，时间线不覆盖。
 - 没有时间线也不影响正常使用，只是没有这些增强。
 
+提示词融合遵循四级优先级：**用户明确要求 > 活跃时间线场景 > 可选 `persona/PERSONA_PROFILE.md` 审美/穿搭/环境先验 > 通用回退**。工作区存在 `persona/PERSONA_PROFILE.md` 时，聊天准备阶段会只读加载并无损叠加 `aesthetic_bias` 与 `style_constraints`（无时间线的 Sparse 请求也可回退其默认穿搭与环境），文件缺失时静默降级；仅在用户明确要求与默认审美冲突的反差风格时传 `skipPersonaOverlay: true`。
+
 时间线可选，只做尽力增强。工具缺失、失败或空数据时回退默认规则。城市和时间只是场景锚点，不能证明真实天气；Stella 没有启用搜索 grounding。详细规则见 [timeline 说明](references/timeline-integration.md)。
+
+### 首次头像初始化（Bootstrap Avatar Mode）
+
+仅当 Agent 的 `IDENTITY.md` 尚无有效 `Avatar:` 时（例如 `Zhuang-Yan` 的 `persona_lifecycle_v2` 事件触发 `avatar_missing === true` 并提供 `avatar_prompt_seed`），可使用显式两步初始化流程：
+
+1. `bootstrap-prepare` 基于 `avatar_prompt_seed`（缺失字段可从 `persona/PERSONA_PROFILE.md` 回填）构造文生图 `toolInput`。
+2. `bootstrap-commit` 校验生成图片并安全写入工作区 `assets/`，仅定点更新 `IDENTITY.md` 的 `Avatar:` 行，其余字段原样保留。
+
+已有有效头像时默认拒绝覆盖（`AVATAR_ALREADY_EXISTS`），以保护现有人格头像。
 
 辅助脚本校验参考图并准备原生 `image_generate` 参数。聊天必须使用当前会话的实际 Agent，不会回退到 `main`。宿主异步生成并交付到当前会话。参考图临时快照在工具读取后、于本次请求内清理。准备失败会清理本次创建的文件，包括部分写入的文件，无法清理时报告目录供明确清理。不增加轮询、二次发送、跨渠道目标、批量或 Stella 重试。附件保留期由宿主管理，不承诺永久可用。
 

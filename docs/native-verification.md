@@ -213,7 +213,7 @@
 
 ## 公开入口改名为 generateForPlugin（2026-11-02）
 
-公开同宿主内存接口已硬切改名为 `generateForPlugin` / `dist/scripts/plugin.js` / `references/plugin-integration.md`。请求字段、默认 Agent `main`、默认 2K、单图、调用方持有 Buffer、不落盘、不重试均未改。不保留 `generateForBili`、`bili.js` 或类型别名。上文各节的 bili 探针文件名、已安装 `bili.js` 路径和历史 SHA 仍是当时的证据，不改写。本机已装副本需之后 `sync:local` 才能对上新入口。未进行新的付费生图。
+公开同宿主内存接口已硬切改名为 `generateForPlugin` / `dist/scripts/plugin.js` / `references/plugin-integration.md`，离线 runtime 验证脚本亦同步改名为 `scripts/verify-plugin-runtime.mjs`。请求字段、默认 Agent `main`、默认 2K、单图、调用方持有 Buffer、不落盘、不重试均未改。不保留 `generateForBili`、`bili.js` 或类型别名。上文各节的 bili 探针文件名、已安装 `bili.js` 路径和历史 SHA 仍是当时的证据，不改写。本机已装副本需之后 `sync:local` 才能对上新入口。未进行新的付费生图。
 
 ## generateForPlugin 本机同步验收（2026-11-02）
 

@@ -20,7 +20,7 @@ const result = await generateForPlugin(
   {
     schemaVersion: 1,
     agentId: callerConfig.agentId ?? "main",
-    prompt: "A selfie of this person, sitting by a cafe window, looking into the lens.",
+    prompt: "A first-person front-camera POV selfie of this person taken at arm's length, seated by a cafe window, close-up to chest-up framing, looking directly into the lens, no phone or selfie-taking hand visible in frame.",
     // resolution: "2K", // Include only when explicitly requested; helper applies 2K when supported.
     // aspectRatio: "3:4", // Include only when explicitly requested.
   },

@@ -4,7 +4,7 @@ import { localActionHint, normalizeNativeError } from "./errors";
 
 export const SMOKE_PROMPTS = [
   "A mirror selfie of this person, wearing a casual outfit at home, showing full body reflection.",
-  "A selfie of this person, seated by a cafe window, looking into the lens.",
+  "A first-person front-camera POV selfie of this person taken at arm's length, seated by a cafe window, close-up to chest-up framing, looking directly into the lens, no phone or selfie-taking hand visible in frame.",
   "A natural third-person photo of this person, walking along a riverside, natural composition, not a selfie.",
 ];
 async function main() {

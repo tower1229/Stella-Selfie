@@ -49,4 +49,14 @@ describe("standalone ClawHub bundle", () => {
     fs.copyFileSync(path.join(repo, "package.json"), path.join(root, "package.json"));
     expect(() => prepareSkillBundle(root, root)).toThrow();
   });
+  it("keeps .clawhubignore allowlisted files in exact 1-to-1 sync with RUNTIME_FILES", async () => {
+    const { RUNTIME_FILES } = await import(modulePath);
+    const ignoreLines = fs
+      .readFileSync(path.join(repo, ".clawhubignore"), "utf8")
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line.startsWith("!") && !line.endsWith("/"))
+      .map((line) => line.slice(1));
+    expect(ignoreLines.sort()).toEqual([...RUNTIME_FILES].sort());
+  });
 });

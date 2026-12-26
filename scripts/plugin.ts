@@ -3,7 +3,8 @@ import * as path from "node:path";
 import { parseIdentity } from "./identity";
 import { selectAvatars } from "./avatars";
 import { inspectImage } from "./images";
-import { localActionHint, normalizeNativeError } from "./errors";
+import { InputError, localActionHint, normalizeNativeError } from "./errors";
+export { InputError };
 
 export const AGENT_ID = /^[a-z0-9][a-z0-9_-]*$/;
 export const RESOLUTIONS = ["1K", "2K", "4K"] as const;
@@ -86,9 +87,6 @@ export interface PluginIntegration<C> {
   onWarning?: (message: string) => void;
 }
 
-export class InputError extends Error {
-  constructor(readonly code: string, message: string) { super(message); }
-}
 function object(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? value as Record<string, unknown> : {};
@@ -176,32 +174,61 @@ function settings(config: unknown, workspace: string) {
   return { ...parsed, blend: String(blend).toLowerCase() !== "false", max: Number(max), allowedRoots };
 }
 
+export interface ResolveImageModelOptions {
+  agentId?: string;
+  resolution?: Resolution;
+  aspectRatio?: string;
+  requireEdit: boolean;
+}
+
+export function resolveImageModelPreparation<C>(
+  api: ImagePreparationHost<C>,
+  integration: PluginIntegration<C>,
+  options: ResolveImageModelOptions,
+) {
+  const agentId = options.agentId ?? "main";
+  if (!integration.listAgentIds(api.config).includes(agentId)) {
+    throw new InputError("AGENT_NOT_FOUND", `The bound Agent '${agentId}' does not exist.`);
+  }
+  let workspace: string;
+  try { workspace = fs.realpathSync(api.runtime.agent.resolveAgentWorkspaceDir(api.config, agentId)); }
+  catch { throw new InputError("IDENTITY_UNREADABLE", "The bound Agent workspace is unavailable."); }
+  const config = settings(api.config, workspace);
+  const provider = api.runtime.imageGeneration.listProviders({ config: api.config }).find(p => p.id === config.providerId);
+  const maxInputImages = provider?.capabilities.edit.maxInputImages;
+  const maxRefs = maxInputImages !== undefined ? Math.min(16, maxInputImages) : 5;
+  const editValid = !options.requireEdit || (!!provider?.capabilities.edit.enabled && config.max <= maxRefs);
+  if (!provider || !editValid || !modelAccepted(provider.models, config.modelId, config.model)) {
+    throw new InputError("CONFIG_INVALID", "The selected native image model or reference count is unsupported by this host.");
+  }
+  if ((options.resolution !== undefined && !supportsResolution(provider, options.resolution)) ||
+      (options.aspectRatio !== undefined && !supportsAspectRatio(provider, options.aspectRatio))) {
+    throw new InputError("INPUT_INVALID", "The selected model does not support the requested resolution or aspect ratio.");
+  }
+  const agentDir = api.runtime.agent.resolveAgentDir(api.config, agentId);
+  if (!path.isAbsolute(agentDir)) throw new InputError("CONFIG_INVALID", "The host must resolve an absolute Agent authentication directory.");
+  const effectiveResolution = options.resolution !== undefined
+    ? options.resolution
+    : supportsResolution(provider, "2K") ? "2K" as const : undefined;
+  return { agentId, workspace, agentDir, config, provider, effectiveResolution };
+}
+
 /** Shared validated inputs for native chat tools and in-process plugin calls. */
 export function prepareImageRequest<C>(
   api: ImagePreparationHost<C>, integration: PluginIntegration<C>, value: ImageRequest,
   onReference: () => void = () => {},
 ) {
     const request = validateRequest(value);
-    const agentId = request.agentId ?? "main";
-    if (!integration.listAgentIds(api.config).includes(agentId)) {
-      throw new InputError("AGENT_NOT_FOUND", `The bound Agent '${agentId}' does not exist.`);
-    }
-    let workspace: string;
-    try { workspace = fs.realpathSync(api.runtime.agent.resolveAgentWorkspaceDir(api.config, agentId)); }
-    catch { throw new InputError("IDENTITY_UNREADABLE", "The bound Agent workspace is unavailable."); }
-    const config = settings(api.config, workspace);
-    const provider = api.runtime.imageGeneration.listProviders({ config: api.config }).find(p => p.id === config.providerId);
-    const maxInputImages = provider?.capabilities.edit.maxInputImages;
-    const maxRefs = maxInputImages !== undefined ? Math.min(16, maxInputImages) : 5;
-    if (!provider?.capabilities.edit.enabled || !modelAccepted(provider.models, config.modelId, config.model) || config.max > maxRefs) {
-      throw new InputError("CONFIG_INVALID", "The selected native image model or reference count is unsupported by this host.");
-    }
-    if ((request.resolution !== undefined && !supportsResolution(provider, request.resolution)) ||
-        (request.aspectRatio !== undefined && !supportsAspectRatio(provider, request.aspectRatio))) {
-      throw new InputError("INPUT_INVALID", "The selected model does not support the requested resolution or aspect ratio.");
-    }
-    const agentDir = api.runtime.agent.resolveAgentDir(api.config, agentId);
-    if (!path.isAbsolute(agentDir)) throw new InputError("CONFIG_INVALID", "The host must resolve an absolute Agent authentication directory.");
+    const { agentId, workspace, agentDir, config, effectiveResolution } = resolveImageModelPreparation(
+      api,
+      integration,
+      {
+        agentId: request.agentId,
+        resolution: request.resolution,
+        aspectRatio: request.aspectRatio,
+        requireEdit: true,
+      },
+    );
     onReference();
     let identity: ReturnType<typeof parseIdentity>;
     try { identity = parseIdentity(workspace); }
@@ -216,8 +243,7 @@ export function prepareImageRequest<C>(
     const params: NativeGenerateParams<C> = {
       cfg: api.config, agentDir, prompt: request.prompt, modelOverride: config.model,
       autoProviderFallback: false, count: 1, inputImages,
-      ...(request.resolution !== undefined ? { resolution: request.resolution }
-        : supportsResolution(provider, "2K") ? { resolution: "2K" as const } : {}),
+      ...(effectiveResolution !== undefined ? { resolution: effectiveResolution } : {}),
       ...(request.aspectRatio !== undefined ? { aspectRatio: request.aspectRatio } : {}),
     };
     return { agentId, workspace, params };

@@ -26,7 +26,7 @@ describe("safe native errors", () => {
   });
   it.each([
     "INPUT_INVALID", "CONFIG_INVALID", "AGENT_NOT_FOUND",
-    "IDENTITY_UNREADABLE", "NO_VALID_REFERENCE", "OUTPUT_INVALID",
+    "IDENTITY_UNREADABLE", "NO_VALID_REFERENCE", "AVATAR_ALREADY_EXISTS", "OUTPUT_INVALID",
   ])("keeps local %s hints off the upstream network classification path", code => {
     const hint = localActionHint(code);
     expect(hint).toBeTruthy();
