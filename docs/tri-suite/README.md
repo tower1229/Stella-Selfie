@@ -6,6 +6,28 @@
 
 [庄颜的选择题与人格设计](persona.md) · [Her 和 Stella 的现场与拍照](scene-and-photo.md) · [联合验收手册](acceptance.md) · [40 条用例和合成数据](scenarios.json)
 
+## 在新设备上继续开发
+
+本轮三个开发分支如下。首次检出可在同一个空目录执行下面的命令。已检出的仓库先核对分支和本地改动，再在对应分支执行 `git pull --ff-only`。
+
+```sh
+git clone --branch dev https://github.com/tower1229/Stella-Selfie.git
+git clone --branch refactor/v3-openclaw-2026-12 https://github.com/tower1229/Her.git
+git clone --branch dev https://github.com/tower1229/Zhuang-Yan.git
+```
+
+三个项目可各自构建。本轮使用 Node.js `26.15.1`，在每个仓库根目录分别执行 `npm ci --ignore-scripts`，然后运行对应检查。
+
+| 仓库 | 本地检查 |
+| --- | --- |
+| Stella-Selfie | `npm run build`、`npm test`、`npm run verify:bundle`、`node --test .codex/skills/openclaw-ecosystem-dev/scripts/tests/check-stella-sdk.test.mjs` |
+| Her | `npm run verify`，隔离网关测试用 `npm run test:e2e` |
+| Zhuang-Yan | `npm run verify`，隔离安装测试用 `npm run test:integration` |
+
+Her 随仓保存已核对的相机源码。首次检出无需重新生成。修改 Stella 的共享模块后，在 Her 根目录运行 `node scripts/vendor-stella.mjs ../Stella-Selfie`，检查 `src/camera/` 的差异并重新验证。改动地理数据时也要同步三份 `assets/cities.json`。
+
+联调使用三个本地包和庄颜导出的合成数据，按 Her 仓库的 `docs/interaction-acceptance.md` 同时传入 `--selfie` 和 `--gateway`。这些检查无需个人配置、真实头像或模型密钥。实际部署和收费模型体验另行配置。
+
 ## 从一次使用出发
 
 | 用户操作 | 预期体验 | 负责方 |
