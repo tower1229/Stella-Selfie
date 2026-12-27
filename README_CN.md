@@ -8,9 +8,28 @@ Stella 用 OpenClaw 原生生图，按人设拍出外观一致的自拍和照片
 | :--------------------------------------------: | :--------------------------------------------: | :------------------------------------------------------: |
 | ![Direct Selfie](./assets/Direct%20Selfie.jpg) | ![Mirror Selfie](./assets/Mirror%20Selfie.jpg) | ![Third-Person Photo](./assets/Third-Person%20Photo.jpg) |
 
-默认 `google/gemini-3-pro-image`；模型支持时默认 2K、单图、不指定画幅。Stella 不额外保存生成图片，即使用户明确要求副本。
+旧 Skill 默认使用 `google/gemini-3-pro-image`，模型支持时使用 2K、单图、不指定画幅。Stella 不额外保存生成图片，即使用户明确要求副本。
 
 [3.0 升级说明](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md) · [安全反馈](SECURITY.md) · [MIT-0](LICENSE)
+
+## 原生拍照工具
+
+OpenClaw 2026.12.21 的本人私聊可以直接使用 `stella_selfie`。每次请求由宿主保存一张原图并回到当前会话，无需执行脚本或另发消息。从可信源码构建，安装前核对插件申请的能力。
+
+```sh
+npm ci
+npm run build
+npm pack --offline --ignore-scripts
+openclaw plugins install ./stella-selfie-3.0.0.tgz --accept-capabilities
+```
+
+在当前 Agent 的 `IDENTITY.md` 设置本地 `Avatar`，默认从工作区的 `assets` 或 `avatars` 取图。在 `agents.defaults.mediaModels.image.primary` 配好支持参考图编辑的模型和认证。拍摄会把选定的参考图和画面描述发送给该提供方，可能产生费用。
+
+- **独立使用**　明确说出拍摄场景，例如“在公园拍一张自拍”。未接入 Her 时，工具无法读取角色的当前现场。
+- **与 Her 联动**　启用 `plugins.entries.stella-timeline-plugin.config.selfie.enabled`，再把 `plugins.entries.stella-selfie.config.standalone` 设为 `false`。由 Her 注册唯一的拍照工具。真实换装或移动先由 `timeline_transition` 记录，取景只读现场。
+- **授权范围**　受限配置需在目标 Agent 的 `tools.alsoAllow` 追加 `stella_selfie` 和需要的时间线工具，保留原有限制。将 `skills.entries.stella-selfie.enabled` 设为 `false`，安装后重启网关。
+
+配置归属和镜头示例见[原生调用说明](references/plugin-integration.md)。下方安装、配置和脚本操作供旧 Skill 使用。
 
 ## 安装
 
@@ -112,13 +131,16 @@ is incomplete, explain what is missing before generating or sending an image.
 
 ### 与时间线及人设先验联动
 
-- **“发张自拍。”** 这类没给场景细节的请求称为 `Sparse`。只有宿主在当前回合注入的 Her v3.0 `[TIMELINE_ACTIVE_SCENE]` 包含可用的地点 `location`、活动 `activity` 和外观 `appearance`，才直接复用。否则可以通过 `timeline_resolve` 查询当前场景。
-- **“刚才那个咖啡馆，来一张。”** 优先复用本次会话中明确对应的场景。需要重新查询时，沿用用户指明的时间或事件，不用当前场景替代过去的场景。
-- **“在海边拍张镜子自拍。”** 独立请求里已经指定地点、穿搭、活动或镜头时，跳过时间线查询。
+- **“发张自拍。”** 这类没给场景细节的请求称为 `Sparse`。优先使用宿主本轮注入的 Her v3.0 `[TIMELINE_ACTIVE_SCENE]`。缺少地点、活动或外观时，通过 `timeline_resolve({ query: "现在", mode: "read_only_fast" })` 只读查询一次。
+- **“刚才那个咖啡馆，来一张。”** 优先复用本次对话中明确对应的场景。需要重新查询时用 `read_only` 和原时间或事件，不用当前场景替代过去的场景。
+- **“再近一点，换成前置。”** 同一事件可沿用本对话上一张成功照片里的穿搭、光线和道具，再按新镜头裁剪。事件切换后以新场景和阶段为准。拍照本身不写时间线。
+- **“在海边拍一张独立写真。”** 独立创作跳过时间线。用户要求先实际转场再拍时，先让 Her 完成切换，再核对新事件 ID。
 
 会话 Agent 按用户明确要求、所选时间线场景、可选的 `persona/PERSONA_PROFILE.md` 视觉偏好、日常默认值的顺序补全画面。例如“刚才那个咖啡馆，换件红色上衣，前置近拍”，Agent 会保留咖啡馆、替换旧穿搭，去掉手机、鞋裤和房间全景。用户指定的反差风格优先于人设默认风格。
 
-可选的只读命令 `persona <agentId>` 提供视觉偏好。`prepare` 原样传递 Agent 写好的最终提示词，无需再传时间线数据或风格开关。
+只读命令 `persona <agentId>` 提供视觉偏好，`scene <scene.json>` 校验时间线结果并提取可见细节。迁居、穿搭或环境变化后，新照片重新读取适用的默认值。仅在已确认的本人私聊中，宿主本轮提供的互动偏好可影响简短配文的语气。用户指定的配文原样保留，自拍不读取 `USER.md`，不把配文或偏好发给生图模型。
+
+城市只通过 `geography` 传入。例如在指定巴黎拍摄时使用 `{"source":"explicit","city":"FR/Paris"}`。聊天和插件共用[离线城市表](assets/cities.md)，`prepare` 只在画面可见室外时追加核实后的地名。封闭室内省略自动城市，指定城市可用 `visible:false` 仅校验。自动场景无法确认城市时省略城市及相关地标，旅行场景不回填常住地。明确指定的城市不存在于表中、重名或与省州、时区冲突时，返回 `CITY_UNVERIFIED` 并先澄清。旧版自由文本保持兼容，调用方应把城市移出提示词，任意自然语言中的地名无法逐一核实。
 
 时间线不可用或数据无效时，保留用户要求，用兼容的默认值补全。仅凭城市和时间无法确认实际天气，Stella 不会主动查询天气。详细规则见 [timeline 说明](references/timeline-integration.md)。
 

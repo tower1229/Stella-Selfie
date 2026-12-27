@@ -1,0 +1,47 @@
+{
+  "id": "stella-selfie",
+  "name": "Stella Selfie",
+  "version": "3.0.0",
+  "description": "Current-session avatar photos using OpenClaw native image generation.",
+  "activation": {
+    "onStartup": true
+  },
+  "contracts": {
+    "tools": [
+      "stella_selfie"
+    ]
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "standalone": {
+        "type": "boolean",
+        "default": true,
+        "description": "Register the standalone tool only when Her integration is off."
+      },
+      "model": {
+        "type": "string",
+        "description": "Optional provider/model. Defaults to agents.defaults.mediaModels.image.primary."
+      },
+      "AvatarMaxRefs": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 16,
+        "default": 1
+      },
+      "AvatarBlendEnabled": {
+        "type": "boolean",
+        "default": true
+      },
+      "AvatarAllowedRoots": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "string"
+        },
+        "description": "Absolute directories approved for reference images. Defaults to workspace assets and avatars."
+      }
+    }
+  }
+}

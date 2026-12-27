@@ -27,9 +27,9 @@ describe("selfie/timeline documentation contract", () => {
     expect(skill).toContain("### Step 2: Enrich with Timeline Context Or Recent Scene Recall");
     expect(skill).toContain('If the request is a current-state `Sparse` prompt');
     expect(skill).toContain("If the current request clearly refers back to a single recently resolved timeline scene");
-    expect(skill).toContain(
-      "If the user already provided a clear standalone scene, outfit, location, activity, or camera requirement and it is not a callback to a recently resolved timeline scene, do not use timeline enhancement."
-    );
+    expect(skill).toContain("Skip timeline lookup for a standalone scene");
+    expect(skill).toContain("Camera, expression, ratio or an outfit edit alone can preserve the current scene");
+    expect(skill).toContain("A photo alone never calls `timeline_transition`");
     expect(skill).not.toContain("when the user provided only partial scene details");
   });
 
@@ -192,7 +192,13 @@ describe("selfie/timeline documentation contract", () => {
 
     expect(skill).toContain("explicit user requirements > active timeline scene > `persona/PERSONA_PROFILE.md`");
     expect(skill).toContain("[TIMELINE_ACTIVE_SCENE]");
-    expect(skill).toContain('timeline_resolve({ query: "现在" })');
+    for (const doc of [skill, timelineDoc]) {
+      expect(doc).toContain('timeline_resolve({ query: "现在", mode: "read_only_fast" })');
+      expect(doc).toContain('timeline_resolve({ query: originalAnchor, mode: "read_only" })');
+      expect(doc).not.toContain('timeline_resolve({ query: "现在" })');
+      expect(doc).toContain('fact.status === "present"');
+      expect(doc).toContain("geography");
+    }
     expect(skill).toContain("The conversation Agent owns the final prompt");
     expect(skill).toContain('skill.js" persona "<actual current conversation Agent>"');
     expect(skill).toContain("after** merging all sources");
@@ -205,7 +211,10 @@ describe("selfie/timeline documentation contract", () => {
     expect(timelineDoc).toContain("aesthetic_bias");
     expect(timelineDoc).toContain("style_constraints");
     expect(timelineDoc).toContain("[TIMELINE_ACTIVE_SCENE]");
-    expect(timelineDoc).toContain('timeline_resolve({ query: "现在" })');
+    expect(timelineDoc).toContain("expectedEventId");
+    expect(timelineDoc).toContain("previousEventId");
+    expect(skill).toContain("CITY_UNVERIFIED");
+    expect(skill).toContain("Never read `USER.md`");
 
     for (const doc of [readme, readmeCn]) {
       expect(doc).toContain("PERSONA_PROFILE.md");

@@ -3,6 +3,10 @@
 **
 !SKILL.md
 !package.json
+!assets/
+assets/**
+!assets/cities.json
+!assets/cities.md
 !references/
 references/**
 !references/timeline-integration.md
@@ -17,10 +21,14 @@ dist/scripts/**
 !dist/scripts/avatars.js
 !dist/scripts/chat.js
 !dist/scripts/errors.js
+!dist/scripts/geography.js
 !dist/scripts/identity.js
 !dist/scripts/images.js
 !dist/scripts/native-cli.js
 !dist/scripts/persona-style.js
+!dist/scripts/photo-city.js
+!dist/scripts/photo-scene.js
 !dist/scripts/plugin.js
+!dist/scripts/reference-metadata.js
 !dist/scripts/reference-snapshots.js
 !dist/scripts/skill.js

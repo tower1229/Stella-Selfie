@@ -78,6 +78,13 @@ try {
   assert.match(prompt, /red top.*café window/);
   assert.doesNotMatch(prompt, /white sweater|jeans|shoes|wide shot|holding a phone/i);
   const request = path.join(fixture, "request.json");
+  const scenePath = path.join(fixture, "scene.json");
+  fs.writeFileSync(scenePath, JSON.stringify({ intent: "current" }));
+  assert.deepEqual(run(entry, ["scene", scenePath]).lookup, { query: "现在", mode: "read_only_fast" });
+  fs.writeFileSync(request, JSON.stringify({ schemaVersion: 1, agentId, prompt,
+    geography: { source: "explicit", city: "US/Hastings" } }));
+  assert.equal(run(entry, ["prepare", request], 2).error.code, "CITY_UNVERIFIED");
+  assert.equal(fs.existsSync(path.join(workspace, "stella-selfie")), false);
   fs.writeFileSync(request, JSON.stringify({ schemaVersion: 1, agentId, prompt, caption: "caption" }));
   fs.writeFileSync(identityPath, "AvatarsDir: avatars\n");
   assert.equal(run(entry, ["prepare", request], 2).error.code, "NO_VALID_REFERENCE");
@@ -94,6 +101,18 @@ try {
   assert.deepEqual(fs.readFileSync(snapshot), png);
   assert.equal(run(entry, ["release", agentId, result.referenceToken]).released, true);
   assert.equal(fs.existsSync(path.dirname(snapshot)), false);
+  fs.writeFileSync(request, JSON.stringify({ schemaVersion: 1, agentId, prompt,
+    geography: { source: "timeline", city: "CN/上海市/上海", id: "CN-310000" } }));
+  const located = run(entry, ["prepare", request]);
+  assert.equal(located.toolInput.prompt, prompt + "\nCity setting: 上海, CN.");
+  assert.equal(run(entry, ["release", agentId, located.referenceToken]).released, true);
+  // Tamper only with the throwaway staged asset. A different digest must
+  // never cause a provider request with an unchecked caller-supplied name.
+  const catalog = path.join(bundle.bundlePath, "assets/cities.json");
+  fs.appendFileSync(catalog, " ");
+  assert.equal(run(entry, ["prepare", request], 1).error.code, "CITY_CATALOG_UNAVAILABLE");
+  fs.renameSync(catalog, catalog + ".unavailable");
+  assert.equal(run(entry, ["prepare", request], 1).error.code, "CITY_CATALOG_UNAVAILABLE");
   assert.equal(fs.readFileSync(identityPath, "utf8"), identity);
   assert.equal(fs.readFileSync(profilePath, "utf8"), profile);
   assert.deepEqual(fs.readFileSync(photoPath), png);

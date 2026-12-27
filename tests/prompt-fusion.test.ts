@@ -42,6 +42,39 @@ describe("final prompt handoff from the conversation Agent", () => {
   });
 
   const base = { schemaVersion: 1 as const, agentId: "stella" };
+  it("keeps unverified geography, private captions and metadata out of the image request", () => {
+    const prompt = "A close-up by the window.";
+    const caption = "门口见";
+    for (const geography of [
+      { city: "幻灯城", source: "timeline" as const },
+      { city: "Paris", source: "persona" as const },
+      { city: "Tokyo", timezone: "Asia/Shanghai", source: "timeline" as const },
+      { city: "京都", source: "explicit" as const, visible: false },
+    ]) {
+      const prepared = prepareChat({ ...base, geography, prompt, caption }, state);
+      expect(prepared.caption).toBe(caption);
+      expect(prepared.toolInput.prompt).toBe(prompt);
+      expect(prepared.toolInput).not.toHaveProperty("geography");
+      expect(prepared.toolInput).not.toHaveProperty("caption");
+      releaseReferences(state.agents[0], prepared.referenceToken);
+    }
+  });
+
+  it("asks for clarification or recomposition before allocating avatar snapshots", () => {
+    for (const prompt of ["Portrait\nCity setting: 幻灯城", "肖像，所在城市：幻灯城", "city_selector=US/Test"]) {
+      expect(() => prepareChat({ ...base, prompt }, state)).toThrow(expect.objectContaining({ code: "CITY_IN_PROMPT" }));
+    }
+    for (const [geography, code] of [
+      [{ city: "幻灯城", source: "explicit" }, "CITY_UNVERIFIED"],
+      [{ city: "幻灯城", source: "timeline" }, "CITY_IN_PROMPT"],
+      [{ city: "杭州", source: "timeline", verified: true }, "INPUT_INVALID"],
+      [{ city: "杭州", source: "guess" }, "INPUT_INVALID"],
+    ] as const) {
+      const req = { ...base, prompt: "幻灯城的照片", geography } as Parameters<typeof prepareChat>[0];
+      expect(() => prepareChat(req, state)).toThrow(expect.objectContaining({ code }));
+    }
+    expect(fs.existsSync(path.join(root, "stella-selfie"))).toBe(false);
+  });
   const oldScene = {
     selfie_ready: { location: "Hangzhou", activity: "holding a phone", appearance: "white sweater and jeans" },
     scene: { city: "Hangzhou", framing_hint: "full body", location_props: ["shoes"] },

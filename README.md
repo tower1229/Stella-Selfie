@@ -8,9 +8,28 @@ Three modes, multiple local references, OpenClaw native image generation. Defaul
 | :--------------------------------------------: | :--------------------------------------------: | :--------------------------------------------: |
 | ![Direct Selfie](./assets/Direct%20Selfie.jpg) | ![Mirror Selfie](./assets/Mirror%20Selfie.jpg) | ![Third-Person Photo](./assets/Third-Person%20Photo.jpg) |
 
-Default: `google/gemini-3-pro-image`, 2K when the model supports it, one image, no aspect ratio. Stella does not keep a generated-image backup, even when an extra copy is explicitly requested.
+The legacy Skill defaults to `google/gemini-3-pro-image`, 2K when the model supports it, one image, no aspect ratio. Stella does not keep a generated-image backup, even when an extra copy is explicitly requested.
 
 [3.0 migration](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT-0](LICENSE)
+
+## Native photo tool
+
+For an OpenClaw private chat, build the native plugin from a trusted checkout. The WebChat flow on OpenClaw 2026.12.21 uses `stella_selfie`. It returns one image in the current conversation through the host media store. No shell approval or separate send is required.
+
+```sh
+npm ci
+npm run build
+npm pack --offline --ignore-scripts
+openclaw plugins install ./stella-selfie-3.0.0.tgz --accept-capabilities
+```
+
+Review capabilities before accepting. Configure the agent's local `Avatar` in `IDENTITY.md` under the workspace's `assets` or `avatars` directory. Select an authenticated image editor with `agents.defaults.mediaModels.image.primary`. A request sends the selected reference image and visual description to that provider and may incur a charge.
+
+- **Standalone** — Ask for a setting, for example “Take a selfie in a park.” The plugin cannot read a current scene without Her.
+- **With Her** — Enable `plugins.entries.stella-timeline-plugin.config.selfie.enabled`. Her registers the only photo tool and reads its own scene. Set `plugins.entries.stella-selfie.config.standalone` to `false` to keep the independent entry off. A real change of clothes or location goes through `timeline_transition` before capture.
+- **Access** — For a restricted tool profile, append `stella_selfie` and the required timeline tools to the target agent's `tools.alsoAllow`. Preserve existing restrictions. Disable the legacy Skill with `skills.entries.stella-selfie.enabled=false`. Restart the gateway after installation.
+
+See the [native contract](references/plugin-integration.md) for configuration ownership and shot examples. The Skill installation and script instructions below cover the legacy path only.
 
 ## Installation
 
@@ -112,13 +131,16 @@ If the user does not ask, omit resolution; the helper applies `2K` only when the
 
 ### Timeline continuity and persona priors
 
-- **“Send a selfie.”** For a request without scene details (`Sparse`), Stella can reuse a Her v3.0 `[TIMELINE_ACTIVE_SCENE]` supplied by the host this turn if `location`, `activity` and `appearance` are all usable. Otherwise it can ask `timeline_resolve` for the current scene.
-- **“Show me that café from earlier.”** A callback uses the matching recent scene from this conversation. If another lookup is needed, it uses the original time or event. The current scene cannot replace a past one.
-- **“A mirror selfie at the beach.”** A standalone request with a specific location, outfit, activity or camera view skips timeline lookup.
+- **“Send a selfie.”** For a request without scene details (`Sparse`), reuse a Her v3.0 `[TIMELINE_ACTIVE_SCENE]` supplied by the host this turn with usable location, activity and appearance. Otherwise call `timeline_resolve({ query: "现在", mode: "read_only_fast" })` once.
+- **“Show me that café from earlier.”** Reuse a matching fact from this chat or use `read_only` with the original time or event. The current scene cannot replace a past one.
+- **“Another one, closer.”** Keep compatible visible details from the last successful shot of this event in this chat. Reframe for the new camera and respect the current macro phase. A photo alone never writes a timeline event.
+- **“A new portrait at the beach.”** An independent creative brief skips timeline lookup. When a real transition is also requested, let Her finish it first, then check the new event ID.
 
 The conversation Agent writes the complete prompt. Explicit details come first, then the selected scene, optional visual preferences in `persona/PERSONA_PROFILE.md` and everyday defaults. Ask for “the same café, red top, front-camera close-up” and the Agent keeps the café, replaces the old outfit and omits the phone, shoes and wide room view. A contrasting style takes priority over the profile.
 
-The optional read-only `persona <agentId>` command returns visual hints. `prepare` forwards the final prompt unchanged. No timeline payload or style switches are needed.
+The read-only `persona <agentId>` command returns visual preferences. `scene <scene.json>` checks Her results and selects visual details. Refresh defaults for new photos after relocation, environment or outfit changes. Current private owner-chat guidance may affect the tone of a short caption only. Preserve an explicit caption. Stella never reads `USER.md` or sends captions or interaction preferences to the image model.
+
+Provide cities separately via `geography`, e.g. `{"source":"explicit","city":"FR/Paris"}`. Chat and plugins share an [offline catalog](assets/cities.md). Preparation appends a verified city label for outdoor views. For closed interiors omit automatic geography or validate an explicit city with `visible:false`. Omit unknown automatic cities and associated landmarks. A trip cannot inherit the home city. Ambiguous, absent or contradictory explicit matches require clarification (`CITY_UNVERIFIED`). Legacy free-text prompts remain compatible. Move cities out of the composition because arbitrary place names in prose cannot be verified reliably.
 
 Timeline is optional and best-effort. Missing or failed data falls back to normal defaults. City/date/time anchors are scene context, not proof of live weather; Stella enables no search-grounding tool. Full rules: [timeline integration](references/timeline-integration.md).
 

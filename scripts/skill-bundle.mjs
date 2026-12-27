@@ -6,11 +6,14 @@ import { createHash } from "node:crypto";
 export const RUNTIME_FILES = [
   "SKILL.md",
   "package.json",
+  "assets/cities.json",
+  "assets/cities.md",
   "references/timeline-integration.md",
   "references/plugin-integration.md",
   "templates/SOUL.fragment.md",
   ...[
-    "avatars", "chat", "errors", "identity", "images", "native-cli", "persona-style", "plugin", "reference-snapshots", "skill",
+    "avatars", "chat", "errors", "geography", "identity", "images", "native-cli", "persona-style",
+    "photo-city", "photo-scene", "plugin", "reference-metadata", "reference-snapshots", "skill",
   ].map((name) => `dist/scripts/${name}.js`),
 ];
 
@@ -30,7 +33,7 @@ export function prepareSkillBundle(root, outputDirectory) {
     fs.mkdirSync(path.dirname(destination), { recursive: true });
     let data = fs.readFileSync(path.join(root, file));
     if (file === "package.json") {
-      const { scripts, devDependencies, ...runtimePackage } = pkg;
+      const { scripts, devDependencies, openclaw, peerDependencies, peerDependenciesMeta, files: packagedFiles, main, exports: moduleExports, ...runtimePackage } = pkg;
       data = Buffer.from(`${JSON.stringify(runtimePackage, null, 2)}\n`);
     }
     fs.writeFileSync(destination, data, { flag: "wx" });

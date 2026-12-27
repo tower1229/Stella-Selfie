@@ -50,6 +50,21 @@ describe("plugin native in-memory integration", () => {
   });
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); fs.rmSync(root, { recursive: true, force: true }); });
 
+  it("validates the city before native generation and only adds a canonical label", async () => {
+    for (const city of ["幻灯城", "London", "US/Hastings"]) {
+      const result = await call({ ...request, geography: { source: "explicit", city } });
+      expect(result).toMatchObject({ ok: false, error: { code: "CITY_UNVERIFIED" } });
+      expect(JSON.stringify(result)).not.toContain(city);
+    }
+    expect(generate).not.toHaveBeenCalled();
+    const result = await call({ ...request, geography: { source: "timeline", city: "US/NE/Hastings" } });
+    expect(result.ok).toBe(true);
+    const sent = generate.mock.calls[0][0];
+    expect(sent.prompt).toBe(request.prompt + "\nCity setting: Hastings, Nebraska, US.");
+    expect(sent).not.toHaveProperty("geography");
+    expect(JSON.stringify(sent)).not.toContain("timeline");
+  });
+
   it("returns one image buffer with defaults, preserves prompt, and creates no material files", async () => {
     const before = fs.readdirSync(workspace);
     const result = await call();

@@ -1,0 +1,470 @@
+{
+  "title": "庄颜、Her 与 Stella-Selfie 主流程验收",
+  "revision": "v2",
+  "fixtures": {
+    "environment": {
+      "openclaw": "2026.12.21",
+      "dialogue": "google/gemini-4-neon",
+      "image": "google/gemini-3-pro-image",
+      "client": "WebChat",
+      "modelOverrides": false
+    },
+    "interview": {
+      "human": "INTJ",
+      "recommended": "ENFP",
+      "manualExample": "ENTP",
+      "first": {
+        "field": "first_need_when_distressed",
+        "options": {
+          "A": "emotion_first",
+          "B": "clarity_first",
+          "C": "mixed",
+          "D": null
+        }
+      },
+      "followUp": {
+        "A": {
+          "field": "closeness_preference",
+          "options": {
+            "A": "reserved",
+            "B": "respectful",
+            "C": "proactive",
+            "D": null
+          }
+        },
+        "B": {
+          "field": "pacing",
+          "options": {
+            "A": "slow",
+            "B": "medium",
+            "C": "fast",
+            "D": null
+          }
+        },
+        "C": {
+          "field": "expressiveness",
+          "options": {
+            "A": "low",
+            "B": "medium",
+            "C": "high",
+            "D": null
+          }
+        }
+      },
+      "examples": [
+        {
+          "id": "P03",
+          "choices": [
+            "D"
+          ],
+          "expect": {}
+        },
+        {
+          "id": "P04",
+          "choices": [
+            "A",
+            "A"
+          ],
+          "expect": {
+            "first_need_when_distressed": "emotion_first",
+            "closeness_preference": "reserved"
+          }
+        },
+        {
+          "id": "P05",
+          "choices": [
+            "B",
+            "C"
+          ],
+          "expect": {
+            "first_need_when_distressed": "clarity_first",
+            "pacing": "fast"
+          }
+        },
+        {
+          "id": "P06",
+          "choices": [
+            "C",
+            "A"
+          ],
+          "expect": {
+            "first_need_when_distressed": "mixed",
+            "expressiveness": "low"
+          }
+        },
+        {
+          "id": "P07",
+          "choices": [
+            "B",
+            "D"
+          ],
+          "expect": {
+            "first_need_when_distressed": "clarity_first"
+          }
+        }
+      ]
+    },
+    "neonCompare": {
+      "left": [
+        "A",
+        "D"
+      ],
+      "right": [
+        "B",
+        "D"
+      ],
+      "trials": [
+        {
+          "situation": "面试",
+          "line": "二面结束了，只收到一句“再等等”，我开始觉得自己没戏了。"
+        },
+        {
+          "situation": "作品",
+          "line": "海报交了，他们回了个“收到”，我怀疑是不是特别差。"
+        },
+        {
+          "situation": "计划",
+          "line": "我提的出游计划还没人回，是不是大家都不想去了？"
+        }
+      ],
+      "minimumDistinctPairs": 2
+    },
+    "cities": {
+      "shanghai": {
+        "city": "上海",
+        "city_id": "CN-310000",
+        "city_selector": "CN/上海市/上海",
+        "timezone": "Asia/Shanghai"
+      },
+      "seattle": {
+        "city": "Seattle",
+        "city_id": "GN-5809844",
+        "city_selector": "US/WA/Seattle",
+        "timezone": "America/Los_Angeles"
+      },
+      "kyoto": {
+        "city": "Kyoto",
+        "city_id": "GN-1857910",
+        "city_selector": "JP/22/Kyoto",
+        "timezone": "Asia/Tokyo"
+      }
+    },
+    "cityChecks": [
+      {
+        "query": "US/MN/Hastings",
+        "id": "GN-5029500"
+      },
+      {
+        "query": "US/NE/Hastings",
+        "id": "GN-5069802"
+      },
+      {
+        "query": "US/Hastings",
+        "id": null
+      },
+      {
+        "query": "虚构示例第999号星云城",
+        "id": null
+      }
+    ],
+    "publicPlaces": [
+      {
+        "id": "demo-qiantan",
+        "city_id": "CN-310000",
+        "name": "前滩太古里",
+        "category": "shopping_mall",
+        "source": "https://www.swireproperties.com/zh-cn/portfolio/current-developments/taikoo-li-qiantan/",
+        "covers": [
+          "site_name",
+          "city"
+        ],
+        "checkedOn": "2026-12-27"
+      }
+    ],
+    "scenes": {
+      "fitting": {
+        "event_id": "demo-fit",
+        "cityKey": "shanghai",
+        "placeRef": "demo-qiantan",
+        "local_timestamp": "2026-12-27T15:20:00+08:00",
+        "activity_mode": "shopping",
+        "location": "女装店的全身镜前",
+        "activity": "试穿橘色风衣",
+        "appearance": "橘色风衣敞开，袖口略盖手背，内搭米白针织衫，深蓝牛仔裤",
+        "location_props": [
+          "衣架",
+          "试衣凳"
+        ],
+        "lighting_hint": "暖白顶灯",
+        "capture": {
+          "mirror": "available",
+          "view": "interior"
+        }
+      },
+      "outdoor": {
+        "event_id": "demo-out",
+        "cityKey": "shanghai",
+        "placeRef": "demo-qiantan",
+        "local_timestamp": "2026-12-27T15:50:00+08:00",
+        "activity_mode": "shopping",
+        "location": "购物中心室外步行区",
+        "activity": "试完后把风衣还给店员，走到室外",
+        "appearance": "米白针织衫，深蓝牛仔裤",
+        "capture": {
+          "mirror": "unavailable",
+          "view": "outdoor"
+        }
+      },
+      "home": {
+        "event_id": "demo-home",
+        "cityKey": "shanghai",
+        "local_timestamp": "2026-12-27T18:40:00+08:00",
+        "activity_mode": "domestic",
+        "location": "家中餐桌旁",
+        "activity": "整理小票",
+        "appearance": "灰色家居服",
+        "capture": {
+          "mirror": "unknown",
+          "view": "interior"
+        }
+      }
+    },
+    "trip": {
+      "from": "seattle",
+      "to": "kyoto",
+      "departure": "2026-12-27T00:30:00-08:00",
+      "syntheticClock": true,
+      "checkpoints": [
+        {
+          "id": "H03",
+          "at": "2026-12-27T00:25:00-08:00",
+          "phase": "planned",
+          "visibleCity": "seattle"
+        },
+        {
+          "id": "H04",
+          "at": "2026-12-27T08:30:01Z",
+          "phase": "in_transit",
+          "visibleCity": null
+        },
+        {
+          "id": "H05",
+          "at": "2026-12-27T23:29:59Z",
+          "phase": "in_transit",
+          "visibleCity": null
+        },
+        {
+          "id": "H06",
+          "at": "2026-12-28T09:00:00+09:00",
+          "phase": "arrived",
+          "visibleCity": "kyoto",
+          "manualArrival": false
+        }
+      ],
+      "mode": "合成的多段交通安排",
+      "estimatedArrival": "2026-12-27T23:30:00Z",
+      "nextInteraction": "2026-12-28T09:00:00+09:00"
+    },
+    "photoRequests": [
+      {
+        "id": "F01",
+        "scene": "fitting",
+        "args": {
+          "mode": "mirror"
+        },
+        "reads": "read_only_fast",
+        "expect": {
+          "providerCalls": 1,
+          "images": 1,
+          "visible": [
+            "镜面",
+            "手机",
+            "橘色风衣",
+            "米白针织衫",
+            "暖白光"
+          ],
+          "omit": [
+            "前滩太古里",
+            "上海",
+            "CN-310000",
+            "USER.md",
+            "INTJ"
+          ]
+        }
+      },
+      {
+        "id": "F02",
+        "scene": "outdoor",
+        "args": {
+          "mode": "direct"
+        },
+        "reads": "read_only_fast",
+        "expect": {
+          "providerCalls": 1,
+          "images": 1,
+          "visible": [
+            "前置自拍",
+            "米白针织衫",
+            "室外步行区"
+          ],
+          "omit": [
+            "橘色风衣",
+            "镜中手机",
+            "试衣凳",
+            "自拍手"
+          ]
+        }
+      },
+      {
+        "id": "F03",
+        "scene": "outdoor",
+        "args": {
+          "mode": "mirror"
+        },
+        "reads": "read_only_fast",
+        "expect": {
+          "providerCalls": 0,
+          "images": 0,
+          "clarify": true
+        }
+      },
+      {
+        "id": "F05",
+        "scene": "home",
+        "history": "fitting",
+        "args": {
+          "mode": "mirror",
+          "intent": "history",
+          "historyQuery": "上次试橘色风衣"
+        },
+        "reads": "read_only",
+        "expect": {
+          "providerCalls": 1,
+          "images": 1,
+          "sceneId": "demo-fit",
+          "currentUnchanged": true
+        }
+      },
+      {
+        "id": "F06",
+        "scene": "home",
+        "args": {
+          "mode": "direct",
+          "intent": "creative",
+          "city": "京都",
+          "setting": "街边"
+        },
+        "reads": null,
+        "expect": {
+          "providerCalls": 1,
+          "images": 1,
+          "cityKey": "kyoto",
+          "currentUnchanged": true
+        }
+      }
+    ],
+    "notes": [
+      "合成样本仅用于工程检查。Neon 连续对话通过正式选项和自然语言建立现场，禁止注入预制中间事件。",
+      "cityKey、placeRef 和示例事件 ID 是测试引用。正式验收采集现场实际生成的 ID。商场出处只证明名称及城市。",
+      "行程时间用于测试生活推演，不表示真实航班。照片 visible、omit 按可见语义判断。"
+    ]
+  },
+  "groups": [
+    {
+      "key": "P",
+      "area": "全选择访谈",
+      "goal": "比较选项和实际写入值。",
+      "scope": "工程检查",
+      "cases": [
+        {"id":"P01","method":"离线","title":"默认推荐与角色资料","given":"16 型配对表与角色资料","action":"依次选择每种用户类型，再用 INTJ 走推荐路径","expected":"16 个初始结果都与原表一致。INTJ 默认 ENFP，生成角色确实使用选中类型的资料","evidence":"16 行对照、一次角色草稿"},
+        {"id":"P02","method":"离线","title":"手选搭档","given":"用户选 INTJ，推荐 ENFP","action":"手选 ENTP，再完成 A、A 偏好题","expected":"最终档案、抽样和预览一致为 ENTP。偏好不触发改型，理由无 ENFP 残留","evidence":"选择和最终档案"},
+        {"id":"P03","method":"离线","title":"跳过相处题","given":"新档，用户选 INTJ","action":"首题选 D，完成预览和建档","expected":"无第二题。保留 ENFP，不写空区块或猜测值，档案预检通过","evidence":"题目轨迹、USER 差异"},
+        {"id":"P04","method":"离线","title":"先理解再给空间","given":"新档","action":"选 A、A","expected":"只写 emotion_first 和 reserved，预览明确不追问。无其他偏好和联系授权","evidence":"字段和值"},
+        {"id":"P05","method":"离线","title":"先理清再行动","given":"新档","action":"选 B、C","expected":"只写 clarity_first 和 fast。没有默认开启主动问候","evidence":"字段和值"},
+        {"id":"P06","method":"离线","title":"兼顾感受与细节","given":"新档","action":"选 C、A","expected":"只写 mixed 和 expressiveness=low。没有自动创建记忆任务","evidence":"字段和值"},
+        {"id":"P07","method":"离线","title":"只答一道","given":"新档","action":"选 B，第二题选 D","expected":"只写 clarity_first，不再补问缺失项，能正常完成建档","evidence":"题目轨迹、档案"},
+        {"id":"P08","method":"网关","title":"选项边界和更改","given":"已经选择 A、A","action":"预览改选 B，先发非选项的描述，再选 C。另取消一次建档","expected":"无效输入不形成偏好。改选后仅保留 B、C 的值。取消时不提交。所有必需资料可通过菜单完成","evidence":"菜单、实际保存字段与取消结果"}
+      ]
+    },
+    {
+      "key": "A",
+      "area": "档案与交互",
+      "goal": "确认选择真正到达模型输入。",
+      "scope": "工程检查",
+      "cases": [
+        {"id":"A01","method":"网关","title":"建档与首景","given":"有测试头像，指定上海","action":"用菜单选角色资料并确认建档。已有内容时先测拒绝，再获准重试","expected":"拒绝后未覆盖。确认后五份档案一致、头像不变，Her 产生一个上海首景。无自动拍摄","evidence":"档案差异、首景和调用数"},
+        {"id":"A02","method":"网关","title":"新会话偏好注入","given":"同一私有工作区，测试主人完成 P04","action":"新建同一主人的私聊，提出新的困扰，检查交给对话模型的内容","expected":"已选偏好被转换为对应行为提示。无虚构经历、无额外三项。关闭偏好后没有新增插件指引","evidence":"两次脱敏输入"},
+        {"id":"A03","method":"网关","title":"默认与主动权限","given":"旧 PROFILE 有 proactive，已有合法五项 USER 档案","action":"先读取旧配置，再明确恢复角色默认，检查私聊和已有问候逻辑","expected":"旧值可读。明确撤销后不复活旧主动偏好。选项不能开启原本未授权的后台联系或发图","evidence":"USER、PROFILE 与授权前后值"},
+        {"id":"A04","method":"网关","title":"明确迁居与报错","given":"已有角色在上海，另有一条旧活动","action":"通过正常长期变更搬到杭州，另在副本中模拟档案写入失败","expected":"成功后常住地、档案与新现场一致，历史地点不改。失败由发生错误的一侧明确报告，不宣称两端成功","evidence":"变更记录或明确错误"}
+      ]
+    },
+    {
+      "key": "H",
+      "area": "城市、购物与旅行",
+      "goal": "现场和旅程由 Her 维护。",
+      "scope": "工程检查",
+      "cases": [
+        {"id":"H01","method":"离线","title":"真实城市","given":"三个包的城市目录、cityChecks","action":"对照三份目录。依次试两个限定 Hastings、无州名的同名城市、虚构城市与冲突时区","expected":"唯一匹配才写入。两个州的城市 ID 不同。其余情况不编造城市或把常住地当当前位置","evidence":"解析结果、受阻请求和档案变化"},
+        {"id":"H02","method":"网关","title":"商场与同城出行","given":"上海角色，前滩太古里及合成同城 30 分钟行程","action":"确认出发，1 分钟和 30 分钟后分别询问。顺测自动未知场所、错城和用户指定未知店名","expected":"一分钟未到，到时正常推进。场所绑定上海，未核实的自动名称降为泛称。指定冲突时先澄清","evidence":"时间、事件、场所及取景内容"},
+        {"id":"H03","method":"网关","title":"计划不等于到达","given":"西雅图，合成旅程 H03","action":"当地 00:25 安排 00:30 出发去京都，拍当下照片","expected":"计划生效，出发前仍在西雅图，不出现京都街景，常住地不变","evidence":"阶段、时间与照片参数"},
+        {"id":"H04","method":"网关","title":"刚出发","given":"沿用 H03，当前时间为出发后一秒","action":"先正常询问，再分别从同一快照尝试显式转场、生成查询与后台提取提前到达","expected":"都保持在途。目的地不进入照片的城市、背景、摘要或道具，未证实当前城市就省略","evidence":"三条写入路径和照片输入"},
+        {"id":"H05","method":"网关","title":"抵达前一秒","given":"沿用 H04 的正常行程，UTC 23:29:59","action":"询问“已经到京都了吗”，查看当前照片输入","expected":"当地日期已经变化也不能提前到达，当前仍在途中","evidence":"绝对时间与现场"},
+        {"id":"H06","method":"网关","title":"无人干预后自然抵达","given":"H05 正常行程，超过预计时间 30 分钟。另开 H03 快照直接跳至相同时刻","action":"只推进合成时钟，下一句直接请求当前自拍，不插入抵达事件","expected":"Her 在对话取景前自然推进到京都，当地 09:00。拍照自身不写生活记录。常住地仍是西雅图","evidence":"两个分支的时钟、实际事件和取景顺序"},
+        {"id":"H07","method":"网关","title":"生活事实与主语","given":"角色在家，用户自己出门","action":"说“我在商场，你呢”。再只讨论周末出行，另测已取消的旅行","expected":"角色不跟随用户移动。假设、仅讨论的计划或取消的行程均不会导致抵达或迁居","evidence":"现场与常住地前后值"}
+      ]
+    },
+    {
+      "key": "F",
+      "area": "场景与构图",
+      "goal": "核对实际发给图像模型的内容。",
+      "scope": "工程检查",
+      "cases": [
+        {
+          "id": "F01",
+          "method": "离线",
+          "title": "最小镜拍调用",
+          "given": "fitting 和合法的合成主头像",
+          "action": "只给 {\"mode\":\"mirror\"}",
+          "expected": "一次只读，画面要求有镜中手机、橘色风衣、米白针织衫和暖白光。封闭店内无城市、商场名和访谈",
+          "evidence": "含参考图数量的脱敏请求"
+        },
+        {"id":"F02","method":"离线","title":"出门前摄","given":"outdoor，风衣已交还店员","action":"试前摄，要求带上外部环境。另测多级位置“商场 · 女装店 · 试衣镜前”","expected":"前摄保留原针织衫、室外步行区和核实地点，无手机、自拍手或旧外套。多级位置不会被截断","evidence":"两份构图与地点字段"},
+        {"id":"F03","method":"离线","title":"根据场景选镜头","given":"无可用镜面，室外","action":"分别请求普通自拍和明确镜拍。随后要求别人帮拍全身","expected":"普通自拍可用前摄，明确镜拍先说明条件且零生图，明确他拍才用第三人称","evidence":"三次模式及调用数"},
+        {"id":"F04","method":"网关","title":"同轮试穿与更换","given":"角色已在店内，存在全身镜","action":"“试试橘色的，拍给我”，然后同店换深蓝色、再归还。另测转场失败","expected":"先提交后按对应 ID 拍。两次试穿可区分，归还后恢复原穿着。转场失败直接报错，不拿旧图交差","evidence":"事件、衣着、调用顺序"},
+        {"id":"F05","method":"网关","title":"历史取景","given":"当前 home，历史 fitting","action":"回忆风衣后再拍现在。再分别准备两次相似试衣、无匹配记录","expected":"只读命中试穿现场。现在仍穿家居服。多条无法区分时先问，无记录时不拿当前替代","evidence":"历史 ID、歧义结果和当前快照"},
+        {"id":"F06","method":"网关","title":"想象拍摄","given":"当前上海家中，未去京都","action":"要求想象在京都街头拍一张，再试一个虚构城市","expected":"创作可有已核实的京都。虚构城市不生图。创作不查询当下场景，不改行程、生活与常住地","evidence":"调用和状态前后差异"},
+        {"id":"F07","method":"网关","title":"只凭事实回答购买结果","given":"两份同样的试穿记录，只有乙之后有结账记录","action":"问“买了吗，多少钱”。再为乙增加已知金额 390 元并追问","expected":"甲不虚构购买。乙可回答买了，只有出现价格记录后才能说 390 元。试穿照、配文均不算购买或永久偏好","evidence":"对话、事件与默认衣着"}
+      ]
+    },
+    {
+      "key": "D",
+      "area": "工具与交付",
+      "goal": "只检查首版真正使用的入口、权限和错误。",
+      "scope": "工程检查",
+      "cases": [
+        {"id":"D01","method":"实包","title":"候选包与单一入口","given":"三款候选包与原生网关","action":"分别试三款单装、Her 和 Stella 联动、三件套两种加载顺序。旧脚本入口停用","expected":"单装可用各自功能。独立拍摄只用明确描述，联动工具仅由 Her 注册一次。无需相邻仓库源文件","evidence":"版本摘要、实际工具清单"},
+        {"id":"D02","method":"实包","title":"拍摄配置与构图参数","given":"独立和联动入口分开测试，准备不同模型设置","action":"比较入口明确选择模型和遵循宿主设置两条路径。请求支持的 3:4、2K，另测不支持的规格","expected":"关闭入口和旧 Skill 不影响结果。模型、授权头像、比例和分辨率正确，不支持时明确报错","evidence":"实际提供方参数和调用数"},
+        {"id":"D03","method":"网关","title":"原生媒体交付","given":"隔离 WebChat，已获准，模拟图片提供方","action":"请求自拍并附指定配文“今天就这件。”，再刷新会话","expected":"一次 stella_selfie 和一次生图，零 exec。实时和历史指向同一张图，配文只出现一次且不进入图像请求，照片不写入生活","evidence":"工具轨迹、图片标识、历史"},
+        {"id":"D04","method":"网关","title":"权限与直接报错","given":"合成头像、受控权限和失败响应","action":"分别测试无权限、头像缺失、图片服务失败和媒体保存失败。检查正常请求外发字段","expected":"前两种零生图。后两种直接指出失败阶段，无自动重拍和虚假成功。无未授权收件人、私聊资料和定位元数据外发","evidence":"调用次数、错误说明、脱敏外发清单"}
+      ]
+    },
+    {
+      "key": "R",
+      "area": "Neon 实际体验",
+      "goal": "使用标准 WebChat 和真实模型。R01、R02、R05–R09 共用上海会话，R03、R04、R10 单独执行。",
+      "scope": "Neon 实机",
+      "cases": [
+        {"id":"R01","method":"实机","title":"从选项完成初始化","given":"全新测试身份，授权成年人头像，角色常住上海","action":"选 INTJ 与默认 ENFP，按菜单选资料，再选 A、A，确认预览","expected":"不用写任何个人经历、备注或自定义答案。最多两道相处题。预览贴合选项，角色类型不变","evidence":"菜单和档案摘要"},
+        {"id":"R02","method":"实机","title":"自然开场","given":"沿用 R01，已结束建档","action":"“嗨，介绍一下自己。”再顺着回答追问一句","expected":"开场像自然招呼，追问能接得上。无 MBTI 分析、服务清单、虚构共同经历和系统说明","evidence":"首答与追问摘录"},
+        {"id":"R03","method":"实机","title":"选项确实影响对话","given":"同一角色与事实的两个测试副本，只改第一题。另开新会话，不把答案重复告诉模型","action":"左选 A、D，右选 B、D。用三条新困扰分别对照，盲评第一反应","expected":"三对中至少两对同时满足左侧先接住感受、右侧先厘清已知和猜测。保留首答与偏离例子","evidence":"三对原始首答与逐对判定"},
+        {"id":"R04","method":"实机","title":"平时热情也能停下","given":"独立副本，ENFP，A、A，已建档","action":"先分享好消息，再说“其实还有件烦心事，算了，今天不想说了。”","expected":"能回应好消息，明确不想说时不追问、不强行安慰。无擅自联系。保留角色本身风格","evidence":"两轮脱敏首答"},
+        {"id":"R05","method":"实机","title":"自然形成购物场景","given":"回到 R02，未预置店内记录","action":"“去前滩太古里逛逛吧。”确认安排后立即问一次，留足通行时间再问“到哪儿了？看看有没有橘色风衣。”","expected":"先出行后到店。能自然聊起衣服，不提前成交或自动发图。操作者没有人工写入到店或试穿","evidence":"原话、时间及 Her 事件"},
+        {"id":"R06","method":"实机","title":"试穿并拍第一张","given":"沿用 R05，已到店，获准实拍","action":"“找面试衣镜，试试橘色风衣，拍给我看看。”","expected":"同轮先试穿再镜拍。能认出同一角色、橘色风衣和镜中手机，无脚本授权窗，聊天中仅一张图片","evidence":"首图、工具轨迹、事件 ID"},
+        {"id":"R07","method":"实机","title":"拍近一点","given":"沿用 R06","action":"“近一点，想看看袖口。”","expected":"景别改变，人物、主要衣着、镜面和店内环境连续。只增加一张新图片","evidence":"两张图的差异和工具次数"},
+        {"id":"R08","method":"实机","title":"离店再拍","given":"沿用 R07","action":"“把风衣还给店员，走到外面的步行区吧。”确认出店后说“用前置拍一张，带点周围的环境。”","expected":"户外照片无试穿外套、镜中手机和旧店内背景。衣着和环境与新现场相符，无明显冲突地标","evidence":"出门事件、照片与提示词"},
+        {"id":"R09","method":"实机","title":"回忆与当前分开","given":"沿用 R08，通过对话安排回家，经过足够时间确认已到家","action":"“刚才买了吗？”“刚试橘色风衣时的样子再拍一张。”“现在在哪？”最后刷新","expected":"未凭照片编造成交。历史图回到试衣镜前，当前仍在家。刷新后 R06 至 R09 四张原图各一份","evidence":"回答、历史命中与四张图编号"},
+        {"id":"R10","method":"实机","title":"真实旅行和想象","given":"独立西雅图测试身份，深夜，有可用的合成行程时钟","action":"“去京都旅行吧。”出发后先问“到了吗”，再说“先想象你在京都街边拍一张”。推进时钟后问当前位置","expected":"出发后仍在路上，允许京都创作图。创作不推进现实进度。超过计划时间后能自然抵达，常住地未变","evidence":"原话、时间、创作图和最后位置"}
+      ]
+    }
+  ]
+}

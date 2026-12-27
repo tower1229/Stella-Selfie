@@ -8,6 +8,7 @@ import {
 } from "./chat";
 import { readAgentLocations } from "./native-cli";
 import { readPersonaVisualStyle } from "./persona-style";
+import { photoScene } from "./photo-scene";
 import { localActionHint, normalizeNativeError } from "./errors";
 
 function readJsonRequestFile(filePath: string): Record<string, unknown> {
@@ -28,6 +29,9 @@ function readJsonRequestFile(filePath: string): Record<string, unknown> {
 }
 
 export async function runSkill(args: string[] = process.argv.slice(2)) {
+  if (args.length === 2 && args[0] === "scene") {
+    return { schemaVersion: 1, ok: true, ...photoScene(readJsonRequestFile(args[1])) };
+  }
   if (args.length === 2 && args[0] === "prepare") {
     const body = readJsonRequestFile(args[1]) as unknown as ChatRequest;
     if (typeof body.agentId !== "string" || !AGENT_ID.test(body.agentId)) {
@@ -47,7 +51,7 @@ export async function runSkill(args: string[] = process.argv.slice(2)) {
   }
   throw new InputError(
     "INPUT_INVALID",
-    "Use: skill.js prepare <request.json>, skill.js persona <agentId> or skill.js release <agentId> <referenceToken>. Legacy targets, batches and save-dir are unsupported.",
+    "Use: skill.js prepare <request.json>, skill.js scene <scene.json>, skill.js persona <agentId> or skill.js release <agentId> <referenceToken>. Legacy targets, batches and save-dir are unsupported.",
   );
 }
 

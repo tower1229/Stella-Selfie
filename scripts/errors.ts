@@ -5,6 +5,8 @@ export class InputError extends Error {
 }
 
 const LOCAL_ACTION_HINTS = {
+  CITY_UNVERIFIED: "请确认城市名和国家或地区。重名时补充省州，或使用 CC/area/city。",
+  CITY_IN_PROMPT: "请移除描述里的城市及关联地标，只通过 geography 提供城市。",
   INPUT_INVALID: "请检查请求字段、分辨率和画幅。",
   CONFIG_INVALID: "请检查 Stella 的模型、参考图数量及授权目录配置。",
   AGENT_NOT_FOUND: "请检查绑定的 Agent ID 是否存在。",
@@ -23,6 +25,10 @@ export function localActionHint(code: string): string {
 /** Safe workflow errors. Never return upstream response text or credentials. */
 export function normalizeNativeError(error: unknown): { code: string; message: string; actionHint: string } {
   const value = error && typeof error === "object" ? error as Record<string, unknown> : {};
+  if (value.code === "CITY_CATALOG_UNAVAILABLE") return {
+    code: "CITY_CATALOG_UNAVAILABLE", message: "离线城市表缺失或与当前程序版本不一致。",
+    actionHint: "请重新安装完整的 Stella-Selfie 包，保留同版本的 assets/cities.json 和运行脚本。",
+  };
   if (value.code === "HOST_QUERY_FAILED") return {
     code: "HOST_QUERY_FAILED", message: "无法读取 OpenClaw 宿主元数据。",
     actionHint: "请检查宿主配置、支持的 Node 版本及 CLI 访问权限；必要时设置 OPENCLAW_CLI_PATH 指向已安装的 openclaw.mjs。",

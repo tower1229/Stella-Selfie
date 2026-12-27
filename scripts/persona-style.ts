@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { isPathInside } from "./images";
+import { resolveHome } from "./geography";
 
 const PROFILE_RELATIVE_PATH = path.join("persona", "PERSONA_PROFILE.md");
 const MAX_PROFILE_BYTES = 1024 * 1024;
@@ -19,6 +20,8 @@ const SECTION_NAME_MAP: Record<string, SupportedSectionName | undefined> = {
 export interface PersonaVisualStyle {
   found: boolean;
   home_city?: string;
+  home_city_selector?: string;
+  home_city_id?: string;
   base_environment?: string;
   aesthetic_bias?: string;
   default_home_style?: string;
@@ -52,7 +55,7 @@ function parseInlineValue(raw: string): ParsedValue {
   if (!trimmed || trimmed === "[]") return "";
   const arrayMatch = trimmed.match(/^\[(.*)\]$/);
   if (!arrayMatch) return trimmed;
-  return arrayMatch[1]
+  return arrayMatch[1]!
     .split(",")
     .map((entry) => entry.trim())
     .filter(Boolean);
@@ -70,7 +73,7 @@ function parseYamlBlock(yamlText: string): ParsedSection {
     const listMatch = line.match(/^\s{2,}-\s+(.+)$/);
     if (listMatch && currentListKey) {
       const current = Array.isArray(entries[currentListKey]) ? (entries[currentListKey] as string[]) : [];
-      const item = listMatch[1].trim();
+      const item = listMatch[1]!.trim();
       if (item) current.push(item);
       entries[currentListKey] = current;
       continue;
@@ -82,8 +85,8 @@ function parseYamlBlock(yamlText: string): ParsedSection {
       continue;
     }
 
-    const key = normalizeEntryKey(scalarMatch[1]);
-    const rawValue = scalarMatch[2];
+    const key = normalizeEntryKey(scalarMatch[1]!);
+    const rawValue = scalarMatch[2]!;
     if (!rawValue.trim()) {
       entries[key] = [];
       currentListKey = key;
@@ -123,7 +126,7 @@ function parseStructuredSection(lines: string[]): ParsedSection {
     const nestedListMatch = line.match(/^\s{2,}[-*]\s+(.+)$/);
     if (pendingListKey && nestedListMatch) {
       const current = Array.isArray(entries[pendingListKey]) ? (entries[pendingListKey] as string[]) : [];
-      const item = nestedListMatch[1].trim();
+      const item = nestedListMatch[1]!.trim();
       if (item) current.push(item);
       entries[pendingListKey] = current;
       continue;
@@ -138,8 +141,8 @@ function parseStructuredSection(lines: string[]): ParsedSection {
       continue;
     }
 
-    const key = normalizeEntryKey(bulletMatch[1]);
-    const rawValue = bulletMatch[2];
+    const key = normalizeEntryKey(bulletMatch[1]!);
+    const rawValue = bulletMatch[2]!;
     if (!rawValue.trim()) {
       entries[key] = [];
       pendingListKey = key;
@@ -205,7 +208,7 @@ export function parsePersonaVisualStyle(markdown: string): PersonaVisualStyle {
     const headingMatch = line.match(/^##\s+(.+)$/);
     if (headingMatch) {
       flush();
-      currentSection = normalizeSectionHeading(headingMatch[1]);
+      currentSection = normalizeSectionHeading(headingMatch[1]!);
       buffer = [];
       continue;
     }
@@ -221,7 +224,13 @@ export function parsePersonaVisualStyle(markdown: string): PersonaVisualStyle {
   const appearance = sections.appearance_tendencies;
 
   const home_city = extractScalar(meta, "home_city");
-  const base_environment = extractScalar(identity, "base_environment");
+  const home = resolveHome({
+    home_city, home_city_id: extractScalar(meta, "home_city_id"), home_area: extractScalar(meta, "home_area"),
+    home_country: extractScalar(meta, "home_country"), home_timezone: extractScalar(meta, "home_timezone"),
+  });
+  const environmentCity = extractScalar(identity, "base_environment_city_id");
+  const stale = (home_city && !home) || (environmentCity && environmentCity !== home?.id);
+  const base_environment = stale ? undefined : extractScalar(identity, "base_environment");
   const aesthetic_bias = extractScalar(soul, "aesthetic_bias");
   const default_home_style = extractScalar(appearance, "default_home_style");
   const default_outing_style = extractScalar(appearance, "default_outing_style");
@@ -231,7 +240,7 @@ export function parsePersonaVisualStyle(markdown: string): PersonaVisualStyle {
 
   const hints: PersonaVisualStyle = {
     found: true,
-    ...(home_city !== undefined ? { home_city } : {}),
+    ...(home ? { home_city, home_city_id: home.id, home_city_selector: home.selector } : {}),
     ...(base_environment !== undefined ? { base_environment } : {}),
     ...(aesthetic_bias !== undefined ? { aesthetic_bias } : {}),
     ...(default_home_style !== undefined ? { default_home_style } : {}),

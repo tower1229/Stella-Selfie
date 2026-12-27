@@ -2,6 +2,12 @@
 
 ## 3.0.0 (unreleased)
 
+- Add the native `stella_selfie` tool for private chats and a versioned module for Her. The active plugin owns camera settings. Reference metadata is removed in memory. The original image and optional caption are delivered through OpenClaw.
+
+- Verify structured cities offline in chat and plugin requests. Omit uncertain automatic geography and clarify explicit ambiguous cities before generation.
+- Read Her current and historical scenes without generating timeline events. Preserve the selected event, macro phase and compatible details across takes.
+- Refresh verified Zhuang-Yan home and environment hints after a move. Keep owner-chat tone guidance and captions out of the image request.
+
 Set a primary `Avatar` in each Agent’s `IDENTITY.md` before upgrading. `AvatarsDir` is optional. Stella leaves your identity file and photos unchanged. Explicit requests take priority over timeline details, and the Agent now finishes direct selfie framing before sending the prompt.
 
 ### Migrating from 2.x

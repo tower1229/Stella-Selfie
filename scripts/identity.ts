@@ -30,9 +30,9 @@ function parseLine(line: string): [string, string] | null {
   const match = line.match(
     /^(?:[-*]\s*)?(?:\*{1,2})?([A-Za-z][A-Za-z0-9_]*)\*{0,2}:\*{0,2}(.*)$/
   );
-  if (!match) return null;
+  if (!match?.[1] || match[2] === undefined) return null;
   // A hash inside a path is literal. Only a whitespace-separated hash starts a comment.
-  const value = match[2].split(/\s#/, 1)[0].trim();
+  const value = match[2].replace(/\s#.*$/, "").trim();
   return [match[1], value];
 }
 

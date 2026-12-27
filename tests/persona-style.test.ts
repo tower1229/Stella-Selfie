@@ -58,6 +58,8 @@ describe("persona-style read-only parser (SF-1)", () => {
     expect(parsed).toEqual({
       found: true,
       home_city: "Hangzhou",
+      home_city_selector: "CN/浙江省/杭州",
+      home_city_id: "CN-330100",
       base_environment: "采光极佳的个人温馨公寓",
       aesthetic_bias: "暖阳自然胶片感",
       default_home_style: "浅米色针织家居服",
@@ -72,6 +74,15 @@ describe("persona-style read-only parser (SF-1)", () => {
   it("returns no hints for identity-only or unrelated profile fields", () => {
     const profile = "## Identity\n- display_name: name\n- age: 26\n- gender: Female\n- life_stage: private\n";
     expect(parsePersonaVisualStyle(profile)).toEqual({ found: false, style_constraints: [] });
+  });
+
+  it("discards invalid or ambiguous geography and its environment while preserving independent style", () => {
+    for (const fields of ["home_city: 幻灯城", "home_city: Paris",
+      "home_city: 杭州\n- home_city_id: GN-1850147", "home_city: Tokyo\n- home_timezone: Asia/Shanghai"]) {
+      const style = parsePersonaVisualStyle("## Meta\n- " + fields +
+        "\n## Identity\n- base_environment: private city details\n## Soul\n- aesthetic_bias: soft light");
+      expect(style).toEqual({ found: true, style_constraints: [], aesthetic_bias: "soft light" });
+    }
   });
 
   it("supports inline bracket lists, bold keys, and fenced YAML blocks", () => {

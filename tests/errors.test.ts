@@ -4,6 +4,7 @@ import { localActionHint, normalizeNativeError } from "../scripts/errors";
 describe("safe native errors", () => {
   it.each([
     [{ code: "HOST_QUERY_FAILED", message: "secret-key=private" }, "HOST_QUERY_FAILED"],
+    [{ code: "CITY_CATALOG_UNAVAILABLE", message: "private file path" }, "CITY_CATALOG_UNAVAILABLE"],
     [{ status: 401 }, "AUTH_FAILED"],
     [new Error('No API key found for provider "google"'), "AUTH_FAILED"],
     [{ statusCode: "403", message: "secret-key=private" }, "PERMISSION_DENIED"],

@@ -1,5 +1,20 @@
 # In-process integration for same-host plugins
 
+## Chat tool
+
+The npm tarball exposes `stella_selfie`. The active entry owns `model`, `AvatarMaxRefs`, `AvatarBlendEnabled` and `AvatarAllowedRoots`:
+
+| Active entry | Settings | Scene source |
+| --- | --- | --- |
+| Her with `selfie.enabled=true` | `plugins.entries.stella-timeline-plugin.config.selfie` | Her timeline in the same agent and session |
+| Standalone Stella | `plugins.entries.stella-selfie.config` | Explicit setting supplied for this request |
+
+When no model is specified, the tool follows `agents.defaults.mediaModels.image.primary`. It defaults to one local reference and ignores Skill environment settings. Additional approved reference locations should be narrow absolute directories. A host model must support the selected image count, editing, aspect ratio and resolution. A failure returns its stage without another generation attempt.
+
+In a private conversation, the request `{"mode":"mirror"}` gets the current scene once and checks for a mirror. For a closer view, add `"composition":"closer"`. To revisit an earlier fitting use `{"mode":"mirror","intent":"history","historyQuery":"试穿橘色风衣"}`. A missing or ambiguous record needs clarification. An independent request like `{"intent":"creative","setting":"街边","city":"京都"}` uses the verified city and skips the timeline. A caption belongs only to the delivered message.
+
+The native entry uses the host's outbound media store and a source reply. The lower-level adapter below returns bytes to its caller.
+
 This entry is for an OpenClaw plugin on the same host. It returns one image in memory, without a Stella material copy or chat delivery. Preview, persistence, uploading and publishing belong to the calling plugin. Do not serialize image buffers into model tool results or logs.
 
 ## Calling the adapter
@@ -21,6 +36,7 @@ const result = await generateForPlugin(
     schemaVersion: 1,
     agentId: callerConfig.agentId ?? "main",
     prompt: "A first-person front-camera POV selfie of this person taken at arm's length, seated by a cafe window, close-up to chest-up framing, looking directly into the lens, no phone or selfie-taking hand visible in frame.",
+    // geography: { source: "explicit", city: "FR/Paris" }, // When the user requested Paris, France.
     // resolution: "2K", // Include only when explicitly requested; helper applies 2K when supported.
     // aspectRatio: "3:4", // Include only when explicitly requested.
   },
@@ -40,7 +56,11 @@ The adapter calls `api.runtime.imageGeneration.generate(...)` with `cfg`, the bo
 
 ## Request and result
 
-Request fields are `schemaVersion: 1`, required full `prompt`, optional `agentId`, optional `resolution` (1K/2K/4K; applied as 2K only when the selected model supports it), optional `aspectRatio`. The default Agent is the exact ID `main`. No count, target, channel, saveDir, description, or per-request credential fields are accepted. The caller owns the final prompt. Follow the three Stella modes and optional timeline rules in SKILL.md. Resolve explicit choices and crop direct selfies before calling the adapter. The adapter forwards the prompt unchanged and does not load profile or timeline data.
+Use `schemaVersion: 1`, a complete `prompt` and optional `agentId`, `resolution` (1K/2K/4K), `aspectRatio` and `geography`. The resolution defaults to 2K only when supported. The default Agent is the exact ID `main`. No count, target, caption, channel, saveDir, description or per-request credential fields are accepted. The caller composes and crops the image following SKILL.md. The adapter never loads a profile or timeline. Requests without geography retain their exact prompt.
+
+For a visible city, move every city reference into a single structured `geography`. Use a required string `city`, optionally qualified as `CC/area/city`, plus `source` of `explicit` for the user's city, `timeline` for an event or `persona` for a confirmed home scene. Optional `id`, `country`, `area` and `timezone` must agree with the [offline catalog](../assets/cities.md). No caller-provided label, coordinates or verification flag is trusted. Set `visible: false` to validate a city for a closed interior without inserting it.
+
+Only the catalog label is appended to a city-free prompt. Unverified automatic geography is omitted. For `CITY_UNVERIFIED`, ask the user which city they meant before calling again. For `CITY_IN_PROMPT`, remove the inline name and any dependent landmarks. Free text is never treated as a reliable geocoder. Neither failure reaches native generation. See [read-only scene selection](timeline-integration.md) for event continuity.
 
 Success is an in-process object:
 
