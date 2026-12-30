@@ -68,6 +68,7 @@ function visuals(scene: Fields, ready: Fields) {
     calendarDate: text(scene.calendar_date),
     timezone: text(scene.timezone),
     season: text(scene.season),
+    daylightPhase: text(scene.daylight_phase),
     lighting: text(scene.lighting_hint) ?? text(scene.lighting),
     framing: text(scene.framing_hint) ?? text(scene.framing), props,
     activityMode: text(scene.activity_mode), mood: text(scene.environment_mood), social: text(scene.social_context),

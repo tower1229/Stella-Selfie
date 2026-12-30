@@ -2,7 +2,7 @@
 
 面向 OpenClaw `>=2026.12.21` 的人设一致性原生拍照插件（`stella-selfie`）。
 
-`stella-selfie` 唯一拥有并注册 `stella_selfie` 工具，使用宿主原生参考图编辑与媒体存储将照片直接发回当前私聊。插件可完全独立运行；当与 `stella-timeline-plugin`（Her）安装在同一 Agent 工作区时，双方通过进程内 `SceneProvider v1` 协议**自动发现并联动**，不依赖加载顺序，无需额外互斥开关。
+`stella-selfie` 独立注册 `stella_selfie`，通过宿主原生图片编辑和媒体存储将照片交给当前私聊。安装同一工作区的 Her 后，两者按 Agent 自动联动，加载顺序不限。
 
 | 自拍照 | 镜像照 | 第三人称照片 |
 | :---: | :---: | :---: |
@@ -60,9 +60,12 @@ Avatar: ./assets/avatar-main.png
 
 ## 独立与联动模式
 
-- **独立模式**：未安装 Her 时，`stella_selfie` 自动工作在 `creative` 模式，仅根据用户明确给出的场景（`setting`）与可选已核实城市（`city`）生图。
-- **与 Her 自动联动**：同工作区检测到 Her 注册的 `SceneProvider v1` 时，自动开启 `current` 与 `history` 模式，与插件加载顺序无关。工具注册、配置归属与版本升级始终由 `stella-selfie` 独占。
-- **可选视觉偏好**：存在 `persona/PERSONA_PROFILE.md` 时只读读取 `aesthetic_bias`（夜间自动抑制白昼光线偏好词）。
+- **独立拍摄。** 没有匹配的 Her 时，明确给出场景 `setting`，可另传已核实的城市 `city`，按创作处理。
+- **创作范围。** 可选预设场景、城市和镜头。任意布景与指定戏服不在此接口内。工具要求助手遇到无法表达的请求先澄清，禁止擅自替换场景。参数校验会拒绝预设以外的值。
+- **首句自拍。** “发张自拍”也能开场。Stella 核验权限、工作区、模型和头像后，调用 `SceneProvider v2` 的 `observeCurrent`。Her 优先复用有效事件，可根据人物档案、当地时刻和近期经历补出一段日常活动。随后问“你在干嘛”能接上同一现场。仅有 `SceneProvider v1` 时保持只读。
+- **回看。** “刚才那张近一点”用 `intent: "previous"`，按同一会话中上一张的事件和观察时刻重绘。其他历史照片用 `intent: "history"` 和 `historyQuery`。两种方式都不改变现在。查不到就说明原因。
+- **画面。** 服装、季节、昼夜由 Her 确定。Stella 依据镜头裁剪可见细节，档案中的 `aesthetic_bias` 只影响色调。当前取景失败不自动重试或换成创作照。
+- **对镜构图。** `mode: "mirror"` 默认请求从头到脚的全身照，`composition: "closer"` 请求腰部以上的衣领、袖口等细节。最终裁切由图像模型决定，插件不自动付费重拍。
 
 详见[插件集成说明](references/plugin-integration.md)、[时间线联动说明](references/timeline-integration.md)与[离线城市表](assets/cities.md)。
 

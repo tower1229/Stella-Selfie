@@ -24,6 +24,7 @@
     "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.json",
     "test": "vitest run",
     "test:watch": "vitest",
+    "verify:bundle": "node ./scripts/verify-bundle.mjs",
     "sync:local-openclaw": "node ./scripts/sync-local-openclaw.mjs"
   },
   "dependencies": {},
@@ -40,6 +41,7 @@
     "assets/cities.md",
     "openclaw.plugin.json",
     "references/plugin-integration.md",
+    "references/timeline-integration.md",
     "README.md",
     "README_CN.md",
     "CHANGELOG.md",

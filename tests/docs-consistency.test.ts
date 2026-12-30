@@ -23,6 +23,8 @@ describe("native plugin documentation contract", () => {
     for (const doc of [readme, readmeCn, pluginDoc]) {
       expect(doc).toContain("plugins.entries.stella-selfie.config");
       expect(doc).toContain("SceneProvider v1");
+      expect(doc).toContain("SceneProvider v2");
+      expect(doc).toContain("observeCurrent");
       expect(doc).not.toContain("SKILL.md");
       expect(doc).not.toContain("SOUL.fragment.md");
       expect(doc).not.toContain("config.selfie.enabled");
@@ -49,5 +51,11 @@ describe("native plugin documentation contract", () => {
     expect(timelineDoc).toContain("photoScene");
     expect(sceneDoc).toContain("SceneProvider v1");
     expect(sceneDoc).toContain("stella_selfie");
+    for (const doc of [timelineDoc, sceneDoc]) {
+      expect(doc).toContain("SceneProvider v2");
+      expect(doc).toContain("observeCurrent");
+      expect(doc).toContain("previous");
+      expect(doc).toContain("revisitScene");
+    }
   });
 });

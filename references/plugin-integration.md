@@ -13,14 +13,16 @@
 
 Legacy `skills.entries.stella-selfie.config`, `Provider`, and environment variable overrides are ignored.
 
-## Automatic linkage via `SceneProvider v1`
+## Automatic linkage with Her
 
-When `stella-timeline-plugin` (Her) is installed on the same OpenClaw host for the same agent workspace, Her registers a scoped read-only `SceneProvider v1` under `Symbol.for("openclaw.ecosystem.scene-provider.v1")`.
+Stella discovers a matching provider in the same process by agent ID and real workspace path. No cross-plugin settings are needed. Her registers `SceneProvider v2` and the read-only `SceneProvider v1` under separate global symbols, `openclaw.ecosystem.scene-provider.v2` and `openclaw.ecosystem.scene-provider.v1`. The tool factory prefers v2 in either load order.
 
-- **No cross-plugin switches**: `stella-selfie` has no `standalone` flag and does not read Her's config.
-- **Load-order independent**: Each tool factory invocation discovers the matching provider for `(workspaceDir, agentId)`.
-- **Fail-closed authorization**: `stella_selfie` forwards `toolCallId`, `runId`, `agentId`, `sessionKey`, and `workspaceDir` to `provider.readScene(...)`. Her validates and consumes a single-use `before_tool_call` ticket issued for that exact invocation.
-- **Graceful standalone fallback**: When no matching provider is registered, `stella_selfie` runs in standalone `creative` mode and asks for an explicit `setting`.
+1. The host binds a single-use ticket in `before_tool_call`. It expires after 30 seconds. Stella verifies owner access, workspace, requested geometry, model and avatar bytes before consuming that ticket. Requests carry `toolCallId`, `runId`, `agentId`, `sessionKey` and `workspaceDir`.
+2. For a current shot, call `observeCurrent` once. Her alone can fill a gap on a verified private request. A committed transition takes precedence. Failed transitions, stale IDs and failed observations stop capture. There is no retry through v1 or creative mode. A v1-only host uses `readScene` with `read_only_fast`.
+3. Use `readScene` with `read_only` for history. The optional v2 method `revisitScene` takes the event ID and observation time saved by Stella for the last prepared photo in this session. It cannot restore an expired event or cross a persona rebuild.
+4. Creative shots require an explicit `setting`. Without a matching provider, only creative mode is available. For linked shots, the provider returns camera-facing fields. Stella uses the event's actual outfit and Her's light at observation time.
+
+The native tool returns one `details.sourceReply` to OpenClaw. This marks a prepared reply. Confirmation of delivery belongs to the host.
 
 ## Lower-level in-process adapter (`generateForPlugin`)
 

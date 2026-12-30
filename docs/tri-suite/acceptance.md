@@ -1,8 +1,10 @@
 # 三件套主流程验收
 
-[总方案](README.md) · [选择题](persona.md) · [现场与拍照](scene-and-photo.md) · [完整用例和合成数据](scenarios.json)
+[总方案](README.md) · [访谈与旧版样本](persona.md) · [现场与拍照](scene-and-photo.md) · [完整用例和合成数据](scenarios.json)
 
-本版共 40 条。30 条验证软件实际做了什么，10 条验证在标准 OpenClaw 和 Neon 中的使用感受。两类结果分别汇总，全部有证据并通过后才给出本轮通过结论。这份手册保留验收条件。每次执行单独登记版本、实测结果和复测记录。
+> **版本说明**　下列 40 条为原版验收基线。涉及固定菜单、两道偏好题或旧工具注册方的步骤只供回查。当前访谈按[语义化输入](persona.md)执行，拍摄以 [Stella 单独注册工具和自动发现 Her](scene-and-photo.md) 为准。记录对应字段值及插件版本，未适配的旧用例单列，不能计入当前版本通过数。
+
+原版共 40 条。30 条验证软件实际做了什么，10 条验证在标准 OpenClaw 和 Neon 中的使用感受。两类结果分别汇总，全部有证据并通过后才给出本轮通过结论。这份手册保留验收条件。每次执行单独登记版本、实测结果和复测记录。
 
 ## 使用环境
 
@@ -18,6 +20,10 @@
 | Her `scripts/interaction/host.mjs` 与庄颜 `scripts/integration/export_interaction_fixture.mjs` | 旧建档样本要求五项偏好 | 按选择路径分别测试零、一、两项。旧完整样本只验证读取兼容性 |
 | Her `scripts/interaction/checks.mjs` 与 `selfie.mjs` | 每次推进一分钟，几分钟内从成都切到京都 | 改用下表的合成时钟。旧的京都球馆构图测试从已到达的场景开始 |
 | Her `scripts/interaction/run.mjs` | 旧 `--gateway` 未检查 `selfie` 组合在真实网关上的回图 | 使用候选包注册新工具并通过网关聊天，检查直接回图、历史附件和无脚本调用 |
+
+另有两组当下观察回归，独立于原版 40 条用例的计数。Her 的 `--gateway --selfie <file.tgz>` 默认运行两种加载顺序，可加 `--observation-only` 只跑这两组，或加 `--photo-only` 跑全部相机会话。分别核验空时间线首句自拍、先问后拍、过期后再问、同轮问拍、缺头像、历史和创作、图片失败后追问、健身房的黄昏与夜间、上一张原光线回看。比对事件 ID、观察时刻、场景提议次数和实际图片请求。无有效主头像时不调用场景模型。
+
+真实图片抽查可在已授权的独立环境完成。主头像设为 `Avatar`，额外参考图仅放入专用的 `AvatarsDir`。例如三张参考图需要 `AvatarMaxRefs: 3` 和允许融合的模型。先用模拟服务确认张数、顺序、画幅和提示，再记录真实提供方、返回模型、输出数量和计量值。只完成一次图片链路验证时，单列证据，不计作 R01–R10 通过。
 
 `scenarios.json` 是用例清单，不能直接替换旧命令的 `--fixture`。按 Her 仓库的 `docs/interaction-acceptance.md` 使用本轮源码中的 `scripts/interaction/run.mjs`。`--selfie` 接收原生插件的 `.tgz`，同时传 `--gateway` 才会运行媒体与行程的会话检查。配合庄颜和 Stella 的单仓测试，工程用例可按 `given`、`action` 布置并对照 `expected` 和 `evidence`。每条用例内列出的分支都需验证。实机组由测试者输入菜单选项及普通对话，无需自行调用内部工具。
 

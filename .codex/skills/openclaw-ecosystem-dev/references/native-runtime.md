@@ -4,27 +4,15 @@
 
 ## 原生自拍工具
 
-先看 `scripts/native.ts`。独立模式由 Stella 注册 `stella_selfie`，使用创作场景。启用 Her 的自拍联动时由 Her 注册一次，并传入本轮时间线读取接口。检查 `standalone`、Her 的 `selfie.enabled` 和目标 Agent 的工具权限。
+从 `scripts/native.ts` 跟到 `scripts/scene-provider-protocol.ts`。仅 `stella-selfie` 注册 `stella_selfie`。创建工具实例时按 Agent 和工作区实际路径优先发现进程内的 `SceneProvider v2`，兼容只读的 `SceneProvider v1`。没有匹配的提供者时，独立拍摄需要明确指定 `setting`。检查 `plugins.entries.stella-selfie.config` 和目标 Agent 的工具权限。
 
 - `scripts/camera.ts` 核对本人私聊、Agent 与工作区，调用 `generateForPlugin`，通过宿主媒体接口保存图片并用 `sourceReply` 回图。这里无需执行外部脚本，也不要额外调用 `image_generate`。
-- `scripts/camera-composition.ts` 从现有场景构图。当前拍摄用 `read_only_fast`，回忆用 `read_only` 重绘过去的场景，创作跳过现场。参考 [场景与拍摄](../../../../docs/tri-suite/scene-and-photo.md) 确认城市和具体场所何时可见。
-- 本仓用 `tests/camera.test.ts` 和 `tests/photo-scene.test.ts` 核对权限、镜头与失败路径。联动时 Her 使用自己的相机快照，修改后按[联合开发说明](../../../../docs/tri-suite/README.md)同步并复验。
+- `scripts/camera-composition.ts` 从现有场景构图。预检模型、工作区和头像后，当前拍摄用 `observeCurrent`，只有 v1 时用 `read_only_fast`。上张照片用 `revisitScene`，历史查询用 `read_only`，创作跳过现场。核对 Her 的观察时刻、室内外、光照与实际穿着，相机不能另添保暖层。参考 [场景与拍摄](../../../../docs/tri-suite/scene-and-photo.md) 确认城市和具体场所何时可见。
+- 本仓用 `tests/camera.test.ts` 和 `tests/photo-scene.test.ts` 核对权限、镜头与失败路径。按[联合开发说明](../../../../docs/tri-suite/README.md)核对两种加载顺序、一次性读取凭证、同轮转场与回图。已联动但取景失败时停止拍摄。
 
-## 旧版聊天技能与同宿主接口
+## 同宿主图片接口
 
-在 `package.json` 的 `name` 为 `stella-selfie` 时使用下面的项目约定。路径从仓库根解析。
-
-| | 旧版聊天技能 | 同宿主插件 |
-| --- | --- | --- |
-| 从哪里追踪 | 根 `SKILL.md` → `scripts/skill.ts` → `scripts/chat.ts`、`scripts/native-cli.ts` | `references/plugin-integration.md` → `scripts/plugin.ts` 的 `generateForPlugin` |
-| Agent | 必须使用当前会话的实际 ID，CLI 返回对应的工作区和 `agentDir` | 调用插件传入真实 API 和 `listAgentIds`。只有省略 ID 才默认 `main`，未知 ID 在解析路径前失败 |
-| 输入 | Agent 组装最终提示词。按 `references/timeline-integration.md` 判断是否需要只读场景，独立创作可跳过。`prepare` 返回工具参数与临时引用 | 调用方给完整提示词。适配器直接传校验后的参考图字节，无需读取时间线或创建聊天快照 |
-| 输出 | 原样提交一次 `image_generate`，由宿主异步交付。区分辅助进程结束、任务被接受和图片完成 | 一次 `api.runtime.imageGeneration.generate`，向调用方返回一张图片的 `Buffer` 和 MIME。预览、保存和对外发布归调用方 |
-| 回归 | `tests/chat.test.ts`、`tests/native-cli.test.ts`、`tests/prompt-fusion.test.ts` | `tests/plugin.test.ts`。核对 Agent、认证目录、请求字段、返回字节及失败后调用次数 |
-
-共同入口 `prepareImageRequest` 负责模型和参考图校验。优先覆盖错误 Agent、必需主头像缺失、路径越界及模型不支持编辑时生成调用为零。保护原图和 `IDENTITY.md`。超时后上游结果可能未知，禁止自动重复生成。不要将缓冲区、凭据或原始配置写入诊断。
-
-聊天快照释放取决于宿主何时读完输入。当前契约在工具调用返回后释放本次引用，调用失败或无法发起时也要清理。升级时核对读取时机，验证部分写入及清理失败。不要等异步交付后再清理，也不要在工具读取前删除输入。
+[插件接口](../../../../references/plugin-integration.md)中的 `generateForPlugin` 由 `scripts/plugin.ts` 实现。调用方提供真实 API、`listAgentIds` 和完整提示词，接收图片字节和 MIME，自行负责保存与交付。用 `tests/plugin.test.ts` 核对 Agent、认证目录、参考图、模型能力、请求参数和失败后的调用次数。无有效头像或模型不支持参考图编辑时，不发起生成。超时后不自动重试，诊断不得输出图片字节、凭据或原始配置。
 
 ## 如何验证宿主升级
 
@@ -45,5 +33,3 @@
    ```
 
    探针模拟了 `listProviders`，只覆盖合成请求经过宿主生成函数并返回图片的路径。若探针依赖的导出已变，单独定位验证工具的兼容性。不能据此推断真实 provider 认证、异步交付或插件下游成功。
-
-3. **旧版聊天技能**。对照目标版本的 [CLI](https://docs.openclaw.ai/cli/infer) 检查 `agents list` 和 `infer image providers` 的 JSON 结构与 `parseProviderInventory`。用 `npm run verify:bundle` 验证构建后的脚本和离线 CLI 夹具。需要真实调用时先核实授权、Agent、费用和交付目标。

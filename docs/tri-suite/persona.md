@@ -1,8 +1,25 @@
-# 庄颜 · 用选择题确认相处方式
+# 庄颜 · 当前访谈与人物档案
 
-[总方案](README.md) · [验收手册](acceptance.md) · [选项及对应值](scenarios.json)
+[总方案](README.md) · [验收手册](acceptance.md) · [旧版选项样本](scenarios.json)
 
-## MBTI 决定谁来陪伴，选项决定怎样相处
+## 当前原生插件
+
+以庄颜仓库的 `src/interview/interview_transitions.ts` 和 `references/protocols/initialization-flow.md` 为准。`persona_interview_advance` 按当前步骤接收语义化输入。不要把旧菜单编号直接发给工具。
+
+| 阶段 | 输入与结果 |
+| --- | --- |
+| 开始 | `start` 选择初始化或重建。有受管目标文件时先确认覆盖范围 |
+| 人物 | `set_human_mbti`、`set_gender` 后查看推荐搭档。可用 `set_partner_mbti` 调整类型，用 `set_name`、`set_age` 确认姓名与年龄 |
+| 相处方式 | `set_support_mode` 按项记录表达程度、节奏、亲近程度、情绪强度上限和低落时优先需求。可跳过剩余项，只保存已确认值 |
+| 资料与预览 | `set_user_facts` 记录用户提供的资料，`confirm_preview` 确认预览。草稿预检不写入，正式建档或重建需通过宿主审批 |
+
+Her 优先读取工具结果中的 `interview_active`，在访谈期间抑制日常场景提示。建档或重建成功后，Her 接收 `persona_lifecycle_v2` 并根据当地时间建立首景。Stella 读取 `IDENTITY.md` 的头像入口和人物档案中的审美倾向，拍摄现场由 Her 提供。
+
+## 历史设计记录
+
+下文保留旧版两题菜单的设计依据，便于理解 `scenarios.json` 的旧用例。当前访谈使用上表流程。
+
+### MBTI 决定谁来陪伴，选项决定怎样相处
 
 保留用户选择自己 MBTI 的开场。默认推荐取 `assets/mbti/mbti-index.json` 的 `reverse_lookup`，允许用户从全部 16 型手选。类型一旦选定，后面的偏好题只改互动方式。
 
@@ -16,7 +33,7 @@
 
 **首版取消这一步。** 一两道题能明确某个场景下喜欢什么反应，无法区分用户只是此刻需要空间，还是长期想要另一种搭档。16 份资料中的四项语气指标也只有 14 种组合。[Myers & Briggs 基金会对类型与关系的说明](https://www.myersbriggs.org/type-in-my-life/personality-type-and-relationships/)没有认定最佳配对。保留项目自己的推荐理由，允许用户自己选，不做匹配率、候选打分或隐藏换型开关。
 
-## 全程只选，不填空
+### 全程只选，不填空
 
 原生插件与独立 Skill 共用 `references/protocols/choices.json`。角色资料、相处方式和预览都通过菜单完成。
 
@@ -34,7 +51,7 @@
 
 受管工具接收当前题和选项标识，按题表映射，不能让模型自行提交一段“推断出的偏好”。只有与当前菜单匹配的实际用户选择才算作答。若宿主只能提供模型归一化的参数，先在预览逐项列出拟写入值，用户明确选“确认”后才写入。无效输入保持原题，可以重选、跳过可选项或退出。已选内容可在确认前修改。
 
-## 只问能影响回答的题
+### 只问能影响回答的题
 
 ### 第一题
 
@@ -61,17 +78,10 @@
 - 第一题改选时，移除刚才分支带来的第二项，再按新分支展示。重选搭档保留已确认的用户偏好，不沿用旧类型的推荐理由或角色抽样。
 - 两道题只覆盖困扰时的首要需要和一个延伸场景。用户选“留意细节”不会触发记忆任务，选“邀请我说一点”也不会开启后台联系。
 
-## 现有数据怎样发挥作用
+### 现有数据怎样发挥作用
 
 1. **推荐表**保留 16 条默认推荐。`reverse_lookup` 决定推荐类型，`choices.json` 的 `examples` 按用户类型给出一句相处示例。`base_counterparty_profile` 描述推荐搭档，不能写成用户亲口确认的偏好。
 2. **16 份角色资料**按最终搭档类型读取。语气、分歧处理、社交节奏写进角色日常表现。审美、穿着、独处习惯给 Her 和 Stella 提供素材。复用原有抽样，避免按 MBTI 字母和资料重复加权。无需新增一套人格排名数据。
 3. **现有文件**继续使用 `SOUL.md`、`IDENTITY.md`、`persona/PERSONA_PROFILE.md`、`USER.md`、`MEMORY.md`。角色档案写人物，`USER.md` 的 v1 区块写已选枚举。全跳过时新档案不写偏好区块。已有档案的“保留原值”和“按角色默认”分开处理，明确恢复默认时同步移除旧 PROFILE 的兼容亲近值，防止 Her 重新读回。已有未获授权的内容不改。
 4. **对话影响**复用 `interaction_guidance.ts` 和已授权的私聊注入。只给相关行为提示，避免在多个文件中重复写规则。`MEMORY.md` 无需凑够固定条数或编造历史。正常记忆仍归 OpenClaw。首版面向单用户私有工作区，不承诺共享工作区的多人记忆隔离。
 5. **开场**让她用自己的语气说一句可以接下去的话。首景确有薄荷时可说“我叫乔。刚把阳台的薄荷挪进来，外面风真大。”没有生活记录就简单打招呼，不复述类型分析、服务职责或虚构共同经历。
-
-## 从菜单到建档
-
-- `src/interview/choices.ts` 解释当前选项，`interview_state.ts` 管理步骤。`persona_interview_advance` 的 `choose` 只接收当前问题和对应选项。私聊中的菜单回复优先由 `before_dispatch` 直接处理。
-- 确认预览后，模型只需提供 `portrait` 的 15 段人物素材。`portrait.ts` 用锁定的类型、城市、抽样和选项组装五份文件，统一预检，再请求宿主写入审批。用户取消或拒绝时不写入。
-- `drawCity`、`sampleCity`、`bindHome` 和 `relocationHome` 使用同版[城市目录](../../assets/cities.md)，核对唯一城市 ID 与时区。重名城市可通过国家和省州限定，未知地点不入档。城市不增加访谈题。
-- `scripts/integration/export_interaction_fixture.mjs` 和 Her 的 `scripts/interaction/host.mjs` 共同覆盖零项、单项和双项偏好。原五项档案仍可读取。

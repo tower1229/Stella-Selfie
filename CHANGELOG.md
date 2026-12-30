@@ -2,10 +2,17 @@
 
 ## 3.0.0 (unreleased)
 
+- Ask for clarification when a creative setting or costume cannot be represented by the camera presets.
+
+- Request space below the feet in full-length mirror shots and keep the foreground clear of duplicate hands or phones.
+- Preserve distinct outer-layer colors when a texture such as 垂坠感 separates the color from the garment name.
+- Describe direct selfies from the front lens and treat the ongoing activity as background to the shot.
+
 - Add the native `stella_selfie` tool for private chats and a versioned module for Her. The active plugin owns camera settings. Reference metadata is removed in memory. The original image and optional caption are delivered through OpenClaw.
 
 - Verify structured cities offline in chat and plugin requests. Omit uncertain automatic geography and clarify explicit ambiguous cities before generation.
-- Read Her current and historical scenes without generating timeline events. Preserve the selected event, macro phase and compatible details across takes.
+- Check access, model, framing and authorized avatars before asking Her for a current scene. SceneProvider v2 lets Her resolve a first-message selfie and reuse the event in the next answer. SceneProvider v1 remains read-only.
+- Use Her's lighting and actual outfit. The camera no longer adds seasonal layers. Revisit the last shot in the same session with `intent: "previous"` or ask for a historical scene without advancing the timeline.
 - Refresh verified Zhuang-Yan home and environment hints after a move. Keep owner-chat tone guidance and captions out of the image request.
 
 Set a primary `Avatar` in each Agent’s `IDENTITY.md` before upgrading. `AvatarsDir` is optional. Stella leaves your identity file and photos unchanged. Explicit requests take priority over timeline details, and the Agent now finishes direct selfie framing before sending the prompt.

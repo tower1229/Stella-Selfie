@@ -4,7 +4,7 @@
 
 从用户指定的部署、锁文件、插件的 `openclaw.compat` 和项目验证记录确定目标。区分本地 CLI、远端 Gateway 与加载插件的进程。README 的已验证版本只证明那次验证。多版本支持需要分别验证，不能从本机结果推断。
 
-本机定位时优先沿调用方的解析逻辑反查。Stella 原生工具查看加载插件的宿主。排查旧版技能的 CLI 时见 `scripts/native-cli.ts`，注意 `OPENCLAW_CLI_PATH`、Node 同目录和 PATH 的优先级。Windows 可用 `Get-Command openclaw -All` 查看候选，检查启动脚本指向的 Node 入口。Unix 用 `command -v openclaw` 并解析符号链接。不要将 `.cmd`、`.ps1`、`.bin` 或 Agent 工作区当作包根。
+本机定位时优先沿调用方的解析逻辑反查。Stella 原生工具查看加载插件的宿主。Windows 可用 `Get-Command openclaw -All` 查看候选，检查启动脚本指向的 Node 入口。Unix 用 `command -v openclaw` 并解析符号链接。不要将 `.cmd`、`.ps1`、`.bin` 或 Agent 工作区当作包根。
 
 用于离线检查的 `<openclaw-dir>` 是包含 `package.json` 且 `name` 为 `openclaw` 的绝对目录。记录包版本，比较当前 Node 与双方 `engines.node`。无法取得目标安装包时，查目标版本的源码或声明，明确标注推断范围。无需为定位问题安装最新版或读取用户凭据。
 

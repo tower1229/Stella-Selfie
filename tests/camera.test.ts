@@ -55,6 +55,52 @@ describe("native private photo", () => {
   });
   afterEach(() => fs.rmSync(workspace, { recursive: true, force: true }));
 
+  it("checks the avatar before observing and keeps the timeline's light and actual clothing", async () => {
+    const read = vi.fn(async () => result({ ...home, location: "健身房窗边", activity: "在跑步机上跑步",
+      activity_mode: "exercise", appearance: "白色短袖T恤配运动裤", season: "winter",
+      local_timestamp: "2026-12-30T05:30:00+08:00", time_of_day: "morning",
+      lighting_hint: "soft natural window light" }));
+    const tool = createSelfieTool(host.api, ctx, agents, {}, read);
+    fs.writeFileSync(path.join(workspace, "IDENTITY.md"), "");
+    const missing = await tool.execute("no-avatar", {});
+    expect(missing.details).toMatchObject({ ok: false, code: "NO_VALID_REFERENCE", stage: "reference" });
+    expect(missing.content[0]?.text).toMatch(/拍照准备失败.*Avatar/);
+    expect(read).not.toHaveBeenCalled();
+    fs.writeFileSync(path.join(workspace, "IDENTITY.md"), "- Avatar: assets/avatar.png");
+    expect((await tool.execute("good", {})).details).toMatchObject({ ok: true });
+    expect(read).toHaveBeenCalledTimes(1);
+    const prompt = host.generate.mock.calls[0]![0].prompt;
+    expect(prompt).toContain("短袖T恤");
+    expect(prompt).toContain("自然光");
+    expect(prompt).not.toMatch(/开衫|外套|天色已黑/);
+    expect(prompt).toContain("跑步机");
+  });
+
+  it("preserves visible activity and objects from the synthetic designer scenario without copying raw text", async () => {
+    const shot = await composeCameraRequest({}, async () => result({ ...home,
+      location: "阁楼工作区", activity: "在暖光台灯下画服装草图，手边放着一杯温茶 PRIVATE",
+      appearance: "柔软米白针织家居服", location_props: ["暖光台灯", "素描本", "铅笔", "温茶杯", "PRIVATE"],
+      time_of_day: "night", daylight_phase: "dark", lighting_hint: "soft warm indoor lamp light", season: "winter",
+    }));
+    for (const cue of ["阁楼", "画服装草图", "米白针织家居服", "暖光台灯", "素描本", "铅笔", "温茶杯"]) {
+      expect(shot.image.prompt).toContain(cue);
+    }
+    expect(shot.image.prompt).toContain("服装和背景以本次场景为准");
+    expect(shot.image.prompt).not.toMatch(/PRIVATE|日光|外套/);
+  });
+
+  it("preserves separately colored layers and fabric texture from an observed work scene", async () => {
+    const shot = await composeCameraRequest({ mode: "direct" }, async () => result({
+      ...home, location: "阁楼工作区", activity: "对照尺寸表修剪牛皮纸样",
+      appearance: "柔软米白针织家居服外搭深灰垂坠感羊毛开衫 PRIVATE",
+    }));
+    expect(shot.image.prompt).toContain("米白针织家居服，外搭深灰垂坠感羊毛开衫");
+    expect(shot.image.prompt).toContain("视点就是前置摄像头本身");
+    expect(shot.image.prompt).toMatch(/修剪牛皮纸样.*稍停/);
+    expect(shot.image.prompt).not.toMatch(/单手持机|手持一部手机/);
+    expect(shot.image.prompt).not.toContain("PRIVATE");
+  });
+
   it("F01 F02 F03 F05 F06 reads only the requested scene, delivers once, and never leaks private data", async () => {
     const read = vi.fn(async ({ mode }: { mode: string }) =>
       mode === "read_only" ? result(fitted, "past_point") : result({ ...fitted, internal_monologue: "PRIVATE", notes: "USER.md" }));
@@ -70,6 +116,8 @@ describe("native private photo", () => {
     expect(host.generate).toHaveBeenCalledOnce();
     expect(host.save).toHaveBeenCalledOnce();
     const sent = host.generate.mock.calls[0][0];
+    expect(sent.prompt).toMatch(/落地镜.*脚下地面[\s\S]*头顶到双脚完整入画.*鞋底/);
+    expect(sent.prompt).toContain("不出现镜外的手");
     expect(sent.inputImages).toEqual([{ buffer: png, mimeType: "image/png" }]);
     for (const cue of ["手机", "镜面", "橘色风衣", "米白针织衫", "暖白", "衣架", "试衣凳"]) expect(sent.prompt).toContain(cue);
     expect(sent.prompt).not.toMatch(/上海|前滩|CN-310000|今天就这件|USER.md|PRIVATE|INTJ/);
@@ -89,6 +137,7 @@ describe("native private photo", () => {
     expect(closer.image.prompt).toMatch(/只取一面镜子里的倒影.*一部手机/);
     expect(closer.image.prompt).toContain("只拍到腰以上");
     expect(closer.image.prompt).not.toMatch(/全身照|脚和头顶/);
+    expect(closer.image.prompt).not.toContain("两三步远");
     expect(sent.prompt).not.toContain("腰以上");
     read.mockResolvedValue(result(outside));
     await tool.execute("outside", { mode: "direct", composition: "wider" });
@@ -111,6 +160,9 @@ describe("native private photo", () => {
     await tool.execute("now", {});
     expect(host.generate.mock.calls[4][0].prompt).toContain("灰色家居服");
     const count = read.mock.calls.length;
+    expect(tool.description).toContain("Never substitute another setting");
+    const unsupported = await tool.execute("unsupported", { intent: "creative", setting: "月球" });
+    expect(unsupported.details).toMatchObject({ ok: false, code: "INPUT_INVALID" });
     for (const city of ["京都", "漂浮幻灯城"]) {
       const r = await tool.execute("creative", { mode: "direct", intent: "creative", setting: "街边", city });
       expect(r.details.ok).toBe(city === "京都");
@@ -180,18 +232,35 @@ describe("native private photo", () => {
     expect(stripped[20]).toBe(0);
   });
 
-  it("enforces winter night indoor lighting, bilingual props, alternative outfit collapsing, and suppresses daytime aesthetic bias", async () => {
+  it("distinguishes a pre-dawn indoor or outdoor shot from night", async () => {
+    const dawn = {
+      ...home, time_of_day: "morning", daylight_phase: "dark", season: "winter", calendar_date: "2026-12-30",
+      local_timestamp: "2026-12-30T05:30:00+08:00", location: "家中窗边", capture: { view: "interior", mirror: "unknown" },
+      lighting_hint: "soft warm indoor lamp light with dark sky before dawn outside the window",
+    };
+    const early = await composeCameraRequest({ mode: "direct" }, async () => result(dawn));
+    expect(early.image.prompt.match(/窗外天还没亮/g)).toHaveLength(1);
+    expect(early.image.prompt).not.toMatch(/夜晚|已黑|阳光|落日/);
+    const park = await composeCameraRequest({ mode: "direct" }, async () => result({
+      ...dawn, location: "公园步道", capture: { view: "outdoor", mirror: "unknown" },
+      location_props: ["长椅"], lighting_hint: "soft ambient street lighting before dawn",
+    }));
+    expect(park.image.prompt).toContain("室外柔和街灯，清晨户外，天还没亮");
+    expect(park.image.prompt).not.toMatch(/窗外|夜晚|已黑|阳光/);
+  });
+
+  it("uses Her lighting, props and clothes, without inventing a garment or recomputing the season", async () => {
     const winterNightScene = {
       event_id: "evt-winter-night",
       location: "江苏省无锡市老城区一处带斜屋顶的采光阁楼，木质长桌靠窗摆放，室内划分出裁剪工作区和窗边小憩角。",
       activity: "在暖灯下放松下来",
       appearance: "宽松柔软的水洗棉T恤或旧亚麻衬衫配阔腿棉裤，袖口常随意卷到小臂",
-      time_of_day: "evening",
+      time_of_day: "night", daylight_phase: "dark",
       local_timestamp: "2026-12-29T20:36:25+08:00",
       calendar_date: "2026-12-29",
       timezone: "Asia/Shanghai",
       season: "winter",
-      lighting_hint: "warm sunset backlight through window",
+      lighting_hint: "soft warm indoor lamp light with dark night outside the window",
       location_props: ["desk", "notebook", "window frame"],
       capture: { view: "interior", mirror: "unknown" },
     };
@@ -202,13 +271,14 @@ describe("native private photo", () => {
     );
     const prompt = shot.image.prompt;
     expect(prompt).toContain("夜晚室内");
-    expect(prompt).toContain("窗外天色已黑");
+    expect(prompt.match(/窗外天色已黑/g)).toHaveLength(1);
     expect(prompt).toContain("柔和暖色室内灯光");
     expect(prompt).toContain("冬季室内氛围");
     expect(prompt).toContain("书桌");
     expect(prompt).toContain("笔记本");
     expect(prompt).toContain("窗框");
-    expect(prompt).toContain("外搭宽松保暖针织开衫");
+    expect(prompt).toContain("棉T恤");
+    expect(prompt).not.toContain("开衫");
     expect(prompt).not.toMatch(/夕阳|日光|明快/);
     expect(prompt).not.toMatch(/棉T恤.*亚麻衬衫/);
 
@@ -223,11 +293,11 @@ describe("native private photo", () => {
         appearance: "短袖T恤配牛仔裤",
       }),
     );
-    expect(outdoorNight.image.prompt).toContain("夜晚室外柔和街灯");
+    expect(outdoorNight.image.prompt).toContain("室外柔和街灯");
     expect(outdoorNight.image.prompt).toContain("冬季户外氛围");
-    expect(outdoorNight.image.prompt).toContain("外搭保暖冬装外套");
+    expect(outdoorNight.image.prompt).not.toContain("外套");
 
-    // Southern hemisphere December is summer daytime (no winter layering)
+    // The producer owns the season even for a legacy view with no season field.
     const sydneySummer = await composeCameraRequest(
       { mode: "direct" },
       async () => result({
@@ -248,7 +318,7 @@ describe("native private photo", () => {
     expect(sydneySummer.image.prompt).not.toContain("针织开衫");
   });
 
-  it("preserves VISUAL_MISSING on ungrounded locations, honors observed_timestamp over local_timestamp, and handles extended outfit cases", async () => {
+  it("preserves VISUAL_MISSING, follows the observation light, and respects extended outfits", async () => {
     await expect(
       composeCameraRequest(
         { mode: "direct" },
@@ -273,7 +343,7 @@ describe("native private photo", () => {
         activity: "看书",
         appearance: "米白针织衫",
         local_timestamp: "2026-12-29T15:00:00+08:00",
-        observed_timestamp: "2026-12-29T19:30:00+08:00",
+        observed_timestamp: "2026-12-29T19:30:00+08:00", daylight_phase: "dark",
         season: "winter",
         lighting_hint: "soft natural window light",
         capture: { view: "interior", mirror: "unknown" },
@@ -300,7 +370,7 @@ describe("native private photo", () => {
     expect(historyAfternoon.image.prompt).toContain("柔和窗边自然光");
     expect(historyAfternoon.image.prompt).not.toContain("夜晚室内");
 
-    // Extended alternative phrasing + winter summer-dress layering
+    // Preserve the provided dress even indoors in December.
     const extendedAlt = await composeCameraRequest(
       { mode: "direct" },
       async () => result({
@@ -327,7 +397,49 @@ describe("native private photo", () => {
         capture: { view: "interior", mirror: "unknown" },
       }),
     );
-    expect(winterSundress.image.prompt).toContain("外搭宽松保暖针织开衫");
+    expect(winterSundress.image.prompt).toContain("连衣裙");
+    expect(winterSundress.image.prompt).not.toMatch(/开衫|夜晚|冬装/);
+  });
+
+  it("uses one v2 invocation, revisits the last successful frame only in its session, and never retries via v1", async () => {
+    let factory!: (context: CameraContext) => ReturnType<typeof createSelfieTool<Record<string, unknown>>>;
+    registerStellaSelfiePlugin({ ...host.api, registerTool(register) { factory = register; } }, { listAgentIds: agents });
+    const observedAt = "2026-12-25T17:45:00+08:00";
+    const scene = { ...fitted, observed_timestamp: observedAt };
+    const legacy = vi.fn(async () => ({ ok: true as const, ...result(home) }));
+    const readScene = vi.fn(async () => ({ ok: true as const, ...result(scene, "past_point") }));
+    const observeCurrent = vi.fn(async () => ({ ok: true as const, ...result(scene) }));
+    const revisitScene = vi.fn(async () => ({ ok: true as const, ...result(scene, "past_point") }));
+    const scope = { pluginId: "stella-timeline-plugin", matchesScope: () => true };
+    const offNew = registerSceneProvider({ ...scope, version: 2, readScene, observeCurrent, revisitScene });
+    const offOld = registerSceneProvider({ ...scope, version: 1, readScene: legacy });
+    try {
+      const tool = factory({ ...ctx, runId: "first" });
+      const shot = await tool.execute("one", { mode: "direct", caption: "照片" });
+      expect(shot.details.ok).toBe(true);
+      expect(observeCurrent).toHaveBeenCalledExactlyOnceWith({
+        agentId: "main", sessionKey: ctx.sessionKey, workspaceDir: fs.realpathSync(workspace),
+        toolCallId: "one", runId: "first", signal: undefined,
+      });
+      observeCurrent.mockRejectedValueOnce(new InputError("SCENE_UNAVAILABLE", "unavailable"));
+      expect((await tool.execute("failed", {})).details.ok).toBe(false);
+      const retake = { intent: "previous", composition: "closer" };
+      expect((await factory({ ...ctx, sessionKey: "agent:main:direct:other" }).execute("other", retake)).details.ok).toBe(false);
+      expect(host.generate).toHaveBeenCalledTimes(1);
+      expect((await factory({ ...ctx, runId: "second" }).execute("two", retake)).details.ok).toBe(true);
+      expect(revisitScene).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        reference: { eventId: fitted.event_id, observedAt }, toolCallId: "two",
+      }));
+      expect((await tool.execute("past", { intent: "history", historyQuery: "风衣" })).details.ok).toBe(true);
+      expect((await tool.execute("art", { intent: "creative", setting: "公园" })).details.ok).toBe(true);
+      expect((await tool.execute("lost", retake)).details.ok).toBe(false);
+      expect(readScene).toHaveBeenCalledTimes(1);
+      expect(observeCurrent).toHaveBeenCalledTimes(2);
+      expect(legacy).not.toHaveBeenCalled();
+    } finally {
+      offNew();
+      offOld();
+    }
   });
 
   it("discovers SceneProvider v1 dynamically regardless of load order and falls back to standalone after dispose", async () => {
@@ -346,6 +458,7 @@ describe("native private photo", () => {
     // 1. No provider yet -> standalone mode rejects current-scene requests without setting
     const standaloneTool = registered[0]!(ctx);
     expect(standaloneTool.description).toContain("Standalone mode");
+    expect(standaloneTool.description).not.toContain("empty timeline");
     expect((await standaloneTool.execute("tc-standalone", { mode: "direct" })).details).toMatchObject({ ok: false });
 
     // 2. Register SceneProvider AFTER native.register() -> automatic linked mode + toolCallId forwarded
@@ -366,6 +479,7 @@ describe("native private photo", () => {
       const linkedCtx = { ...ctx, runId: "run-42" };
       const linkedTool = registered[0]!(linkedCtx);
       expect(linkedTool.description).toContain("Linked timeline mode");
+      expect(linkedTool.description).toContain("call this tool directly even on an empty timeline");
       const ok = await linkedTool.execute("tc-123", { mode: "mirror" });
       expect(ok.details).toMatchObject({ ok: true, eventId: fitted.event_id });
       expect(seenRequests[0]).toEqual({ toolCallId: "tc-123", runId: "run-42", agentId: "main", sessionKey: ctx.sessionKey });

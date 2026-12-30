@@ -2,7 +2,7 @@
 
 Persona-consistent native photo plugin (`stella-selfie`) for OpenClaw `>=2026.12.21`.
 
-`stella-selfie` registers the `stella_selfie` tool directly inside OpenClaw private conversations, using host-native reference image editing and the host outbound media store. It runs cleanly standalone and automatically links with `stella-timeline-plugin` (Her) over the in-process `SceneProvider v1` protocol when both plugins are installed for the same agent workspace — regardless of load order and with zero cross-plugin switches.
+`stella-selfie` owns the `stella_selfie` tool in private chats. It uses OpenClaw's native reference image editor and outbound media store. With Her installed for the same agent and workspace, Stella discovers the current scene provider automatically in either load order.
 
 | Direct selfie | Mirror selfie | Third-person photo |
 | :---: | :---: | :---: |
@@ -60,8 +60,12 @@ Location metadata (EXIF/GPS) is stripped from reference buffers in memory before
 
 ## Standalone vs Linked Mode
 
+Creative shots use a preset setting, optional city and framing. The tool rejects unknown settings and asks the assistant to clarify unsupported requests such as a custom costume before shooting.
+
 - **Standalone**: When Her (`stella-timeline-plugin`) is not installed for the current agent workspace, `stella_selfie` operates in `creative` mode and asks for an explicit `setting` (and optional verified `city`).
-- **Automatic linkage with Her**: When Her is installed for the same agent workspace, `stella-selfie` discovers Her's `SceneProvider v1` per turn and enables `current` and `history` modes automatically (load-order independent). All configuration and upgrades remain owned by `stella-selfie`.
+- **Current photos with Her.** After validating the workspace, model and avatar, Stella asks `SceneProvider v2` to `observeCurrent`. Even a first message like “Send me a selfie” can establish a scene. Her checks the persona, local time and recent events. The next answer can use the same event, outfit and lighting. A `SceneProvider v1` host can only read an existing scene.
+- **Retakes and history.** Use `intent: "previous"` for a closer view of the last scene in the same session. Use `intent: "history"` with `historyQuery` for an earlier event. Both render a new image without changing the current event. Missing context or failed validation stops the shot.
+- **Mirror framing.** Mirror shots request a head-to-toe view by default. Use `composition: "closer"` to show upper-body details such as the collar and cuffs. The image model controls the final crop. Stella never automatically reshoots a cropped image.
 - **Optional visual preferences**: When `persona/PERSONA_PROFILE.md` exists, `aesthetic_bias` is read as read-only style input (suppressed for daylight bias terms at night).
 
 See [plugin integration](references/plugin-integration.md), [timeline integration](references/timeline-integration.md), and the [offline city catalog](assets/cities.md).

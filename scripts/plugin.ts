@@ -184,7 +184,7 @@ function settings(config: unknown, workspace: string, camera?: CameraConfig) {
 }
 
 function resolveImageModelPreparation<C>(
-  api: ImagePreparationHost<C>, integration: PluginIntegration<C>, options: ImageRequest,
+  api: ImagePreparationHost<C>, integration: PluginIntegration<C>, options: CaptureOptions,
 ) {
   const agentId = options.agentId ?? "main";
   if (!integration.listAgentIds(api.config).includes(agentId)) {
@@ -212,47 +212,77 @@ function resolveImageModelPreparation<C>(
   return { agentId, workspace, agentDir, config, effectiveResolution };
 }
 
+type CaptureOptions = Pick<ImageRequest, "agentId" | "aspectRatio" | "resolution">;
+
+function prepareCapture<C>(
+  api: ImagePreparationHost<C>, integration: PluginIntegration<C>, request: CaptureOptions, onReference: () => void,
+) {
+  const { agentId, workspace, agentDir, config, effectiveResolution } = resolveImageModelPreparation(api, integration, request);
+  onReference();
+  let identity: ReturnType<typeof parseIdentity>;
+  try { identity = parseIdentity(workspace); }
+  catch (error) {
+    if (error instanceof InputError) throw error;
+    throw new InputError("IDENTITY_UNREADABLE", "The bound Agent IDENTITY.md could not be read.");
+  }
+  const references = selectAvatars({
+    ...identity, avatarMaxRefs: config.max, avatarBlendEnabled: config.blend,
+    allowedRoots: config.allowedRoots, onWarning: integration.onWarning ?? (() => {}),
+  });
+  if (references.length === 0) throw new InputError("NO_VALID_REFERENCE", "Set Avatar in IDENTITY.md to a valid, authorized local JPEG, PNG or WebP image.");
+  // First-read bytes cross the runtime boundary; do not reopen the original path.
+  const inputImages: ImageAsset[] = references.map(({ buffer, mimeType }) => ({
+    buffer: withoutLocationMetadata(buffer, mimeType), mimeType,
+  }));
+  const params: Omit<NativeGenerateParams<C>, "prompt"> = {
+    cfg: api.config, agentDir, modelOverride: config.model, autoProviderFallback: false, count: 1, inputImages,
+    ...(effectiveResolution !== undefined ? { resolution: effectiveResolution } : {}),
+    ...(request.aspectRatio !== undefined ? { aspectRatio: request.aspectRatio } : {}),
+  };
+  return { agentId, workspace, params };
+}
+
 /** Shared validated inputs for native chat tools and in-process plugin calls. */
 export function prepareImageRequest<C>(
   api: ImagePreparationHost<C>, integration: PluginIntegration<C>, value: ImageRequest,
   onReference: () => void = () => {},
 ) {
-    const request = validateRequest(value);
-    const prompt = photoPrompt(request.prompt, request.geography);
-    const { agentId, workspace, agentDir, config, effectiveResolution } = resolveImageModelPreparation(api, integration, request);
-    onReference();
-    let identity: ReturnType<typeof parseIdentity>;
-    try { identity = parseIdentity(workspace); }
-    catch (error) {
-      if (error instanceof InputError) throw error;
-      throw new InputError("IDENTITY_UNREADABLE", "The bound Agent IDENTITY.md could not be read.");
-    }
-    const references = selectAvatars({
-      ...identity, avatarMaxRefs: config.max, avatarBlendEnabled: config.blend,
-      allowedRoots: config.allowedRoots, onWarning: integration.onWarning ?? (() => {}),
-    });
-    if (references.length === 0) throw new InputError("NO_VALID_REFERENCE", "Set Avatar in IDENTITY.md to a valid, authorized local JPEG, PNG or WebP image.");
-    // First-read bytes cross the runtime boundary; do not reopen the original path.
-    const inputImages: ImageAsset[] = references.map(({ buffer, mimeType }) => ({
-      buffer: withoutLocationMetadata(buffer, mimeType), mimeType,
-    }));
-    const params: NativeGenerateParams<C> = {
-      cfg: api.config, agentDir, prompt, modelOverride: config.model,
-      autoProviderFallback: false, count: 1, inputImages,
-      ...(effectiveResolution !== undefined ? { resolution: effectiveResolution } : {}),
-      ...(request.aspectRatio !== undefined ? { aspectRatio: request.aspectRatio } : {}),
-    };
-    return { agentId, workspace, params };
+  const request = validateRequest(value);
+  const prompt = photoPrompt(request.prompt, request.geography);
+  const { agentId, workspace, params } = prepareCapture(api, integration, request, onReference);
+  return { agentId, workspace, params: { ...params, prompt } };
+}
+
+/** Validate once before Her may commit a scene. Keep the checked reference bytes local. */
+export function prepareCamera<C>(
+  api: StellaHost<C>, integration: PluginIntegration<C>, options: CaptureOptions, onReference: () => void,
+) {
+  const { agentId, params, workspace } = prepareCapture(api, integration, options, onReference);
+  return {
+    workspace,
+    generate(image: ImageRequest) {
+      return render(api, () => {
+        const request = validateRequest(image);
+        return { agentId, params: { ...params, prompt: photoPrompt(request.prompt, request.geography) } };
+      });
+    },
+  };
 }
 
 /** Generate one in-memory persona image. The caller owns preview, persistence and publishing. */
 export async function generateForPlugin<C>(
   api: StellaHost<C>, integration: PluginIntegration<C>, value: ImageRequest,
 ): Promise<ImageResult> {
+  return render(api, onReference => prepareImageRequest(api, integration, value, onReference));
+}
+
+async function render<C>(
+  api: StellaHost<C>, prepare: (onReference: () => void) => { agentId: string; params: NativeGenerateParams<C> },
+): Promise<ImageResult> {
   let stage: "validate" | "reference" | "generate" = "validate";
   let generationOutcome: "not_started" | "succeeded" | "unknown" = "not_started";
   try {
-    const { agentId, params } = prepareImageRequest(api, integration, value, () => { stage = "reference"; });
+    const { agentId, params } = prepare(() => { stage = "reference"; });
     stage = "generate";
     generationOutcome = "unknown";
     const result = await api.runtime.imageGeneration.generate(params);

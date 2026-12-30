@@ -3,17 +3,22 @@ import * as path from "node:path";
 
 export const SCENE_PROVIDER_SYMBOL = Symbol.for("openclaw.ecosystem.scene-provider.v1");
 
+export const SCENE_PROVIDER_V2_SYMBOL = Symbol.for("openclaw.ecosystem.scene-provider.v2");
+
 export interface SceneLookup {
   query: string;
   mode: "read_only_fast" | "read_only";
 }
 
-export interface SceneReadRequest {
+export interface SceneInvocation {
   toolCallId: string;
   runId?: string;
   agentId: string;
   sessionKey: string;
   workspaceDir: string;
+}
+
+export interface SceneReadRequest extends SceneInvocation {
   lookup: SceneLookup;
 }
 
@@ -28,6 +33,19 @@ export interface SceneProviderV1 {
   readScene(request: SceneReadRequest): Promise<SceneReadResponse>;
 }
 
+export interface SceneReference {
+  eventId: string;
+  observedAt: string;
+}
+
+export interface SceneProviderV2 extends Omit<SceneProviderV1, "version"> {
+  readonly version: 2;
+  observeCurrent(request: SceneInvocation & { signal?: AbortSignal }): Promise<SceneReadResponse>;
+  revisitScene?(request: SceneInvocation & { reference: SceneReference }): Promise<SceneReadResponse>;
+}
+
+type Provider = SceneProviderV1 | SceneProviderV2;
+
 export function normalizeWorkspaceScope(dir: string): string {
   let resolved: string;
   try {
@@ -38,19 +56,20 @@ export function normalizeWorkspaceScope(dir: string): string {
   return process.platform === "win32" ? resolved.toLowerCase() : resolved;
 }
 
-function getRegistry(): Map<symbol, SceneProviderV1> {
+function getRegistry(version: Provider["version"]): Map<symbol, Provider> {
+  const key = version === 2 ? SCENE_PROVIDER_V2_SYMBOL : SCENE_PROVIDER_SYMBOL;
   const holder = globalThis as Record<PropertyKey, unknown>;
-  const existing = holder[SCENE_PROVIDER_SYMBOL];
+  const existing = holder[key];
   if (existing instanceof Map) {
-    return existing as Map<symbol, SceneProviderV1>;
+    return existing as Map<symbol, Provider>;
   }
-  const created = new Map<symbol, SceneProviderV1>();
-  holder[SCENE_PROVIDER_SYMBOL] = created;
+  const created = new Map<symbol, Provider>();
+  holder[key] = created;
   return created;
 }
 
-export function registerSceneProvider(provider: SceneProviderV1): () => void {
-  const registry = getRegistry();
+export function registerSceneProvider(provider: Provider): () => void {
+  const registry = getRegistry(provider.version);
   const token = Symbol(provider.pluginId);
   registry.set(token, provider);
   let disposed = false;
@@ -61,16 +80,14 @@ export function registerSceneProvider(provider: SceneProviderV1): () => void {
   };
 }
 
-export function findSceneProvider(workspaceDir: string, agentId: string): SceneProviderV1 | undefined {
+export function findSceneProvider(workspaceDir: string, agentId: string): Provider | undefined {
   if (!workspaceDir || !agentId) return undefined;
-  const registry = getRegistry();
-  if (registry.size === 0) return undefined;
   const normalized = normalizeWorkspaceScope(workspaceDir);
-  const providers = [...registry.values()];
-  for (let i = providers.length - 1; i >= 0; i -= 1) {
-    const provider = providers[i];
-    if (provider?.version === 1 && provider.matchesScope(normalized, agentId)) {
-      return provider;
+  for (const version of [2, 1] as const) {
+    const providers = [...getRegistry(version).values()];
+    for (let i = providers.length - 1; i >= 0; i -= 1) {
+      const provider = providers[i];
+      if (provider?.version === version && provider.matchesScope(normalized, agentId)) return provider;
     }
   }
   return undefined;

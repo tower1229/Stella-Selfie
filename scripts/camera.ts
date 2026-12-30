@@ -1,7 +1,9 @@
 import * as path from "node:path";
 import * as fs from "node:fs";
-import { cameraParameters, composeCameraRequest, type SceneReader } from "./camera-composition";
-import { InputError, generateForPlugin, type CameraConfig, type StellaHost } from "./plugin";
+import { cameraParameters, composeValidatedRequest, parseRequest, type SceneReader } from "./camera-composition";
+import { InputError, prepareCamera, type CameraConfig, type StellaHost } from "./plugin";
+import { localActionHint } from "./errors";
+import type { SceneReference } from "./scene-provider-protocol";
 import { readPersonaVisualStyle } from "./persona-style";
 
 export const CAMERA_API_VERSION = 1;
@@ -11,6 +13,7 @@ export interface CameraContext {
   agentId?: string;
   workspaceDir?: string;
   sessionKey?: string;
+  sessionId?: string;
   runId?: string;
   senderIsOwner?: boolean;
   messageChannel?: string;
@@ -53,10 +56,10 @@ function boundOwner(ctx: CameraContext, ids: readonly string[]) {
   return ctx.senderIsOwner === true && ctx.messageChannel === "webchat";
 }
 
-/** One registration owner supplies the optional, session-bound Her read adapter. */
+/** The native tool supplies a session-bound scene adapter when Her is present. */
 export function createSelfieTool<C>(
   api: CameraHost<C>, ctx: CameraContext, listAgentIds: (config: C) => readonly string[],
-  camera: CameraConfig, read?: SceneReader,
+  camera: CameraConfig, read?: SceneReader, remember?: (reference?: SceneReference) => void,
 ) {
   return {
     name: "stella_selfie",
@@ -65,9 +68,11 @@ export function createSelfieTool<C>(
     canDeliverSourceReply: true,
     description: [
       "Take and send ONE photo of yourself with your authorized avatar, only on a private user request. No exec or image_generate. Use this alone as the FINAL tool step. Do not send the image again or repeat the caption.",
+      ...(read ? ["For a first or current selfie, call this tool directly even on an empty timeline. Her can establish the scene after camera checks. Never invent a setting or call timeline_resolve to fill the gap."] : []),
       read
-        ? "Linked timeline mode: for a new action finish a successful timeline_transition first (e.g. try_on before a mirror shot, leave_shop before a street shot) and never take a substitute after a failure. Use mode=mirror at a fitting mirror, direct for an ordinary selfie, third_person only if requested, composition=closer for a detail. Current shots need only the lens and framing. For an earlier scene use intent=history and historyQuery in the conversation language (this makes a new image of a past scene, do not claim it retrieves a saved photo). For imagination use intent=creative, city and setting without a transition."
+        ? "Linked timeline mode: for a new action finish a successful timeline_transition first (e.g. try_on before a mirror shot, leave_shop before a street shot) and never take a substitute after a failure. Use mode=mirror at a fitting mirror, direct for an ordinary selfie, third_person only if requested, composition=closer for a detail. Current shots need only the lens and framing. For a closer view of the last photo use intent=previous and the same lens. If unavailable ask which moment they mean. For an earlier scene use intent=history and historyQuery in the conversation language (this makes a new image of a past scene, do not claim it retrieves a saved photo). For imagination use intent=creative, city and setting without a transition."
         : "Standalone mode has no access to current events. Supply an explicitly requested setting for an independent photo.",
+      "Creative photos support only the listed settings, an optional city and framing. If the requested setting or costume cannot be represented, explain the limit and ask before shooting. Never substitute another setting.",
     ].join(" "),
     parameters: cameraParameters,
     async execute(toolCallId: string, params: unknown, signal?: AbortSignal) {
@@ -84,8 +89,15 @@ export function createSelfieTool<C>(
         }
         ctx.assertInvocationCurrent?.();
         signal?.throwIfAborted();
+        stage = "validate";
+        const options = parseRequest(params, !!read);
+        const prepared = prepareCamera(api, { listAgentIds, camera }, {
+          agentId, aspectRatio: options.aspectRatio, resolution: options.resolution,
+        }, () => { stage = "reference"; });
+        if (prepared.workspace !== workspace) return failure("WORKSPACE_MISMATCH", stage, "角色工作区已变化。");
         stage = "scene";
-        const shot = await composeCameraRequest(params, read, readPersonaVisualStyle(workspace).aesthetic_bias, {
+        const shot = await composeValidatedRequest(options, read, readPersonaVisualStyle(workspace).aesthetic_bias, {
+          signal,
           toolCallId,
           runId: ctx.runId,
           agentId,
@@ -96,16 +108,24 @@ export function createSelfieTool<C>(
         ctx.assertInvocationCurrent?.();
         ctx.assertMemoryAudienceCurrent?.();
         stage = "generate";
-        const result = await generateForPlugin(api, { listAgentIds, camera }, { ...shot.image, agentId });
+        const result = await prepared.generate(shot.image);
         if (!result.ok) {
           const { code, stage: failedAt, actionHint } = result.error;
           const text = failedAt === "generate" ? "图片生成未能完成，未自动重拍。" : "拍照准备失败。";
           return failure(code, failedAt, text + (actionHint ?? ""));
         }
         stage = "save";
+        ctx.assertInvocationCurrent?.();
+        ctx.assertMemoryAudienceCurrent?.();
+        signal?.throwIfAborted();
         const { buffer, mimeType } = result.image;
         const saved = await api.runtime.channel.media.saveMediaBuffer(buffer, mimeType, "outbound", buffer.length);
         if (!saved.path) throw new Error("No saved image");
+        stage = "delivery";
+        signal?.throwIfAborted();
+        ctx.assertInvocationCurrent?.();
+        ctx.assertMemoryAudienceCurrent?.();
+        remember?.(shot.eventId && shot.observedAt ? { eventId: shot.eventId, observedAt: shot.observedAt } : undefined);
         const sourceReply = {
           ...(shot.caption && { text: shot.caption }),
           mediaUrls: [saved.path],
@@ -116,7 +136,11 @@ export function createSelfieTool<C>(
           details: { ok: true, mode: shot.mode, intent: shot.intent, eventId: shot.eventId, sourceReply },
         };
       } catch (error) {
-        if (error instanceof InputError) return failure(error.code, stage, error.message);
+        if (error instanceof InputError) {
+          const text = stage === "reference" || stage === "validate"
+            ? "拍照准备失败。" + localActionHint(error.code) : error.message;
+          return failure(error.code, stage, text);
+        }
         if (stage === "save") return failure("SAVE_FAILED", stage, "照片已生成，但保存失败，未自动重拍。");
         return failure("PHOTO_FAILED", stage, "拍照未完成，未自动重拍。");
       }
