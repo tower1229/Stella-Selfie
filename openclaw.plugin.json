@@ -15,11 +15,6 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {
-      "standalone": {
-        "type": "boolean",
-        "default": true,
-        "description": "Register the standalone tool only when Her integration is off."
-      },
       "model": {
         "type": "string",
         "description": "Optional provider/model. Defaults to agents.defaults.mediaModels.image.primary."

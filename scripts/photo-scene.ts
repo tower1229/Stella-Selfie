@@ -63,7 +63,12 @@ function visuals(scene: Fields, ready: Fields) {
     location, activity, appearance,
     emotion: text(ready.emotion) ?? text(scene.emotion) ?? text(scene.emotion_primary),
     timeOfDay: text(scene.time_of_day) ?? text(ready.time_of_day),
-    localTime: text(scene.local_timestamp), lighting: text(scene.lighting_hint) ?? text(scene.lighting),
+    localTime: text(scene.local_timestamp),
+    observedTime: text(scene.observed_timestamp),
+    calendarDate: text(scene.calendar_date),
+    timezone: text(scene.timezone),
+    season: text(scene.season),
+    lighting: text(scene.lighting_hint) ?? text(scene.lighting),
     framing: text(scene.framing_hint) ?? text(scene.framing), props,
     activityMode: text(scene.activity_mode), mood: text(scene.environment_mood), social: text(scene.social_context),
     ...(parent ? {

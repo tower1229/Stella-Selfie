@@ -39,7 +39,7 @@ try {
     },
   };
   const result = await generateForPlugin({
-    config: {},
+    config: { agents: { defaults: { mediaModels: { image: { primary: "google/gemini-3-pro-image" } } } } },
     runtime: {
       agent: { resolveAgentWorkspaceDir: () => root, resolveAgentDir: () => path.join(root, "auth") },
       imageGeneration: {

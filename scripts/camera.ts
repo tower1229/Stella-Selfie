@@ -11,6 +11,7 @@ export interface CameraContext {
   agentId?: string;
   workspaceDir?: string;
   sessionKey?: string;
+  runId?: string;
   senderIsOwner?: boolean;
   messageChannel?: string;
   inputProvenance?: { kind: string };
@@ -63,12 +64,13 @@ export function createSelfieTool<C>(
     catalogMode: "direct-only" as const,
     canDeliverSourceReply: true,
     description: [
-      "Take and send ONE photo of yourself with your authorized avatar, only on a private user request. No exec or image_generate. Use this alone as the FINAL tool step. Do not send the image again.",
-      read ? "Current photo only needs mode. For a changed scene, finish timeline_transition first. For a recalled moment use history and historyQuery. For imagination use creative, city and setting."
+      "Take and send ONE photo of yourself with your authorized avatar, only on a private user request. No exec or image_generate. Use this alone as the FINAL tool step. Do not send the image again or repeat the caption.",
+      read
+        ? "Linked timeline mode: for a new action finish a successful timeline_transition first (e.g. try_on before a mirror shot, leave_shop before a street shot) and never take a substitute after a failure. Use mode=mirror at a fitting mirror, direct for an ordinary selfie, third_person only if requested, composition=closer for a detail. Current shots need only the lens and framing. For an earlier scene use intent=history and historyQuery in the conversation language (this makes a new image of a past scene, do not claim it retrieves a saved photo). For imagination use intent=creative, city and setting without a transition."
         : "Standalone mode has no access to current events. Supply an explicitly requested setting for an independent photo.",
     ].join(" "),
     parameters: cameraParameters,
-    async execute(_id: string, params: unknown, signal?: AbortSignal) {
+    async execute(toolCallId: string, params: unknown, signal?: AbortSignal) {
       let stage = "permission";
       try {
         const agentId = ctx.agentId;
@@ -83,7 +85,13 @@ export function createSelfieTool<C>(
         ctx.assertInvocationCurrent?.();
         signal?.throwIfAborted();
         stage = "scene";
-        const shot = await composeCameraRequest(params, read, readPersonaVisualStyle(workspace).aesthetic_bias);
+        const shot = await composeCameraRequest(params, read, readPersonaVisualStyle(workspace).aesthetic_bias, {
+          toolCallId,
+          runId: ctx.runId,
+          agentId,
+          sessionKey: ctx.sessionKey!,
+          workspaceDir: workspace,
+        });
         signal?.throwIfAborted();
         ctx.assertInvocationCurrent?.();
         ctx.assertMemoryAudienceCurrent?.();

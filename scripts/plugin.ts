@@ -145,22 +145,17 @@ function modelAccepted(models: readonly string[] | undefined, modelId: string, f
 }
 function settings(config: unknown, workspace: string, camera?: CameraConfig) {
   const cfg = object(config);
-  const entry = camera ? { config: camera, env: undefined } : object(object(object(cfg.skills).entries)["stella-selfie"]);
-  if (entry.config !== undefined && (entry.config === null || typeof entry.config !== "object" || Array.isArray(entry.config))) {
+  const entry = camera ? camera : object(object(object(cfg.plugins).entries)["stella-selfie"]).config;
+  if (entry !== undefined && (entry === null || typeof entry !== "object" || Array.isArray(entry))) {
     throw new InputError("CONFIG_INVALID", "Stella config must be an object.");
   }
-  const options = object(entry.config), legacy = object(entry.env);
-  const get = (key: string, fallback: unknown) => Object.hasOwn(options, key) ? options[key]
-    : camera ? fallback : process.env[key] ?? legacy[key] ?? fallback;
-  const legacyProvider = camera ? undefined : process.env.Provider ?? legacy.Provider;
-  if (legacyProvider !== undefined && legacyProvider !== "gemini") {
-    throw new InputError("CONFIG_INVALID", "Remove the legacy Provider setting and use config.model for the host native image model.");
-  }
+  const options = object(entry);
+  const get = (key: string, fallback: unknown) => (Object.hasOwn(options, key) ? options[key] : fallback);
   const image = object(object(object(cfg.agents).defaults).mediaModels).image;
   const defaultModel = typeof image === "string" ? image : object(image).primary;
-  const parsed = parseModelRef(options.model === undefined ? (camera ? defaultModel : "google/gemini-3-pro-image") : options.model);
+  const parsed = parseModelRef(options.model === undefined ? defaultModel : options.model);
   const blend = get("AvatarBlendEnabled", true);
-  const max = get("AvatarMaxRefs", camera ? 1 : 3);
+  const max = get("AvatarMaxRefs", 1);
   const rawRoots = get("AvatarAllowedRoots", undefined);
   if (!(typeof blend === "boolean" || (typeof blend === "string" && ["true", "false"].includes(blend.toLowerCase()))) ||
       !(typeof max === "number" || (typeof max === "string" && /^\d+$/.test(max))) ||
@@ -239,7 +234,7 @@ export function prepareImageRequest<C>(
     if (references.length === 0) throw new InputError("NO_VALID_REFERENCE", "Set Avatar in IDENTITY.md to a valid, authorized local JPEG, PNG or WebP image.");
     // First-read bytes cross the runtime boundary; do not reopen the original path.
     const inputImages: ImageAsset[] = references.map(({ buffer, mimeType }) => ({
-      buffer: integration.camera ? withoutLocationMetadata(buffer, mimeType) : buffer, mimeType,
+      buffer: withoutLocationMetadata(buffer, mimeType), mimeType,
     }));
     const params: NativeGenerateParams<C> = {
       cfg: api.config, agentDir, prompt, modelOverride: config.model,

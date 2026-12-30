@@ -6,7 +6,7 @@ import { photoPrompt } from "../scripts/photo-city";
 const now = { query: "现在", mode: "read_only_fast" };
 const anchor = "昨天上午你打球时的场景";
 const active = "[TIMELINE_ACTIVE_SCENE] event_id=e1 | location=书房 | activity=看书 | appearance=针织衫" +
-  " | lighting=自然光 | props=书,笔 | city_selector=CN/浙江省/杭州 | city_id=CN-330100 | timezone=Asia/Shanghai" +
+  " | lighting=自然光 | props=书,笔 | season=winter | calendar_date=2026-12-29 | observed_timestamp=2026-12-29T19:30:00+08:00 | city_selector=CN/浙江省/杭州 | city_id=CN-330100 | timezone=Asia/Shanghai" +
   " | parent_event_tag=study | parent_event_phase=开场 | parent_event_progress=0 [/TIMELINE_ACTIVE_SCENE]";
 const scene = {
   location: "球馆", activity: "打球", appearance: "球衣", event_id: "game",
@@ -33,7 +33,7 @@ describe("read-only Her photo context", () => {
     expect(result).toMatchObject({
       status: "ready", eventId: "e1", sameEvent: true,
       geography: { source: "timeline", city: "CN/浙江省/杭州", id: "CN-330100" },
-      visual: { location: "书房", appearance: "针织衫", phase: "开场", progress: 0, props: ["书", "笔"] },
+      visual: { location: "书房", appearance: "针织衫", season: "winter", calendarDate: "2026-12-29", observedTime: "2026-12-29T19:30:00+08:00", timezone: "Asia/Shanghai", phase: "开场", progress: 0, props: ["书", "笔"] },
     });
     expect(photoScene({ intent: "current", active, previousEventId: "old" })).toMatchObject({ sameEvent: false });
     expect(photoScene({ intent: "standalone", active })).toEqual({ status: "unavailable" });

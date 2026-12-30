@@ -2,7 +2,7 @@
 
 [总方案](README.md) · [验收手册](acceptance.md) · [合成数据](scenarios.json)
 
-保留 Her 的 `result.consumption` 视图与 Stella 的 [同宿主图片接口](../../references/plugin-integration.md)。Her 在当前轮准备生活上下文，给相机提供场所 `place` 和取景条件 `capture`。启用联动后，`stella_selfie` 由 Her 注册一次。
+保留 Her 的 `result.consumption` 视图与 Stella 的 [同宿主插件接口](../../references/plugin-integration.md)。`stella_selfie` 由 Stella 唯一拥有并注册；同工作区检测到 Her 的 `SceneProvider v1` 时自动启用联动。
 
 ## 一条拍摄路径
 

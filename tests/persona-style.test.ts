@@ -166,4 +166,19 @@ describe("persona-style read-only parser (SF-1)", () => {
       fs.rmSync(outside, { recursive: true, force: true });
     }
   });
+
+  it("matches the shared PERSONA_PROFILE.md golden conformance fixture", () => {
+    const goldenPath = path.resolve(__dirname, "./fixtures/persona-profile-golden.json");
+    const golden = JSON.parse(fs.readFileSync(goldenPath, "utf8"));
+    const parsed = parsePersonaVisualStyle(golden.markdown);
+    expect(parsed.found).toBe(true);
+    expect(parsed.home_city).toBe(golden.expected.home_city);
+    expect(parsed.home_city_id).toBe(golden.expected.home_city_id);
+    expect(parsed.home_city_selector).toBe(golden.expected.home_city_selector);
+    expect(parsed.base_environment).toBe(golden.expected.base_environment);
+    expect(parsed.aesthetic_bias).toBe(golden.expected.aesthetic_bias);
+    expect(parsed.default_home_style).toBe(golden.expected.default_home_style);
+    expect(parsed.default_outing_style).toBe(golden.expected.default_outing_style);
+    expect(parsed.style_constraints).toEqual(golden.expected.style_constraints);
+  });
 });

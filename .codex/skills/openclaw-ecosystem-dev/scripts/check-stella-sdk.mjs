@@ -1,7 +1,11 @@
 // Type-check Stella against one explicit SDK without loading the host or emitting JS.
-import { readFileSync, realpathSync, statSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import path from "node:path";
-import ts from "typescript";
+
+const require = createRequire(import.meta.url);
 
 function sdkPaths(root, exports) {
   const paths = {};
@@ -26,14 +30,39 @@ export function checkSdk(directory) {
   const root = realpathSync(directory);
   const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
   if (pkg.name !== "openclaw" || !pkg.version) throw new Error("Expected the openclaw package directory");
-  const test = path.join(import.meta.dirname, "tests", "stella-sdk.mts");
-  const options = {
-    noEmit: true, strict: true, skipLibCheck: true, types: ["node"],
-    target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.NodeNext, paths: sdkPaths(root, pkg.exports),
-  };
-  const host = ts.createCompilerHost(options);
-  const diagnostics = ts.getPreEmitDiagnostics(ts.createProgram([test], options, host));
-  return { version: pkg.version, diagnostics: ts.formatDiagnostics(diagnostics, host) };
+  const testFile = path.join(import.meta.dirname, "tests", "stella-sdk.mts");
+  const tscBin = path.join(path.dirname(require.resolve("typescript/package.json")), "bin", "tsc");
+  const tempDir = mkdtempSync(path.join(tmpdir(), "stella-sdk-check-"));
+  const tempTsconfig = path.join(tempDir, "tsconfig.json");
+  try {
+    const repoTypesNode = path.resolve(import.meta.dirname, "../../../../node_modules/@types");
+    writeFileSync(tempTsconfig, JSON.stringify({
+      compilerOptions: {
+        noEmit: true,
+        strict: true,
+        skipLibCheck: true,
+        typeRoots: [repoTypesNode],
+        types: ["node"],
+        target: "ES2022",
+        module: "NodeNext",
+        moduleResolution: "NodeNext",
+        paths: sdkPaths(root, pkg.exports),
+      },
+      files: [testFile],
+    }, null, 2));
+    const result = spawnSync(
+      process.execPath,
+      [tscBin, "--noEmit", "--pretty", "false", "-p", tempTsconfig],
+      { encoding: "utf8", windowsHide: true, timeout: 60_000 },
+    );
+    if (result.error) throw result.error;
+    const diagnostics = result.status === 0
+      ? ""
+      : [result.stdout, result.stderr].filter(Boolean).join("\n").trim();
+    return { version: pkg.version, diagnostics };
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true });
+  }
 }
 
 if (import.meta.main) {

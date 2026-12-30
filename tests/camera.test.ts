@@ -6,6 +6,8 @@ import { createSelfieTool, InputError, type CameraContext } from "../scripts/cam
 import { composeCameraRequest } from "../scripts/camera-composition";
 import { withoutLocationMetadata } from "../scripts/reference-metadata";
 import { photoScene } from "../scripts/photo-scene";
+import { normalizeWorkspaceScope, registerSceneProvider } from "../scripts/scene-provider-protocol";
+import { registerStellaSelfiePlugin } from "../scripts/native";
 import spec from "../docs/tri-suite/scenarios.json";
 
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64");
@@ -61,7 +63,10 @@ describe("native private photo", () => {
     expect(mirror.details).toMatchObject({ ok: true, eventId: fitted.event_id,
       sourceReply: { text: "今天就这件。", mediaUrls: [path.join(workspace, "managed.png")],
         attachments: [{ type: "image", mimeType: "image/png" }] } });
-    expect(read).toHaveBeenCalledExactlyOnceWith({ query: "现在", mode: "read_only_fast" });
+    expect(read).toHaveBeenCalledExactlyOnceWith(
+      { query: "现在", mode: "read_only_fast" },
+      expect.objectContaining({ toolCallId: "m", agentId: "main", sessionKey: ctx.sessionKey }),
+    );
     expect(host.generate).toHaveBeenCalledOnce();
     expect(host.save).toHaveBeenCalledOnce();
     const sent = host.generate.mock.calls[0][0];
@@ -98,7 +103,10 @@ describe("native private photo", () => {
     expect(host.generate.mock.calls[2][0].prompt).toMatch(/他人拍摄.*\n[\s\S]*全身/);
     read.mockResolvedValueOnce(result(fitted, "past_point")).mockResolvedValueOnce(result(home));
     await tool.execute("history", { mode: "mirror", intent: "history", historyQuery: "上次试橘色风衣" });
-    expect(read).toHaveBeenLastCalledWith({ query: "上次试橘色风衣", mode: "read_only" });
+    expect(read).toHaveBeenLastCalledWith(
+      { query: "上次试橘色风衣", mode: "read_only" },
+      expect.objectContaining({ toolCallId: "history", agentId: "main", sessionKey: ctx.sessionKey }),
+    );
     expect(host.generate.mock.calls[3][0].prompt).toContain("橘色风衣");
     await tool.execute("now", {});
     expect(host.generate.mock.calls[4][0].prompt).toContain("灰色家居服");
@@ -170,5 +178,206 @@ describe("native private photo", () => {
     expect(stripped.includes("GPS")).toBe(false);
     expect(stripped.readUInt32LE(4)).toBe(stripped.length - 8);
     expect(stripped[20]).toBe(0);
+  });
+
+  it("enforces winter night indoor lighting, bilingual props, alternative outfit collapsing, and suppresses daytime aesthetic bias", async () => {
+    const winterNightScene = {
+      event_id: "evt-winter-night",
+      location: "江苏省无锡市老城区一处带斜屋顶的采光阁楼，木质长桌靠窗摆放，室内划分出裁剪工作区和窗边小憩角。",
+      activity: "在暖灯下放松下来",
+      appearance: "宽松柔软的水洗棉T恤或旧亚麻衬衫配阔腿棉裤，袖口常随意卷到小臂",
+      time_of_day: "evening",
+      local_timestamp: "2026-12-29T20:36:25+08:00",
+      calendar_date: "2026-12-29",
+      timezone: "Asia/Shanghai",
+      season: "winter",
+      lighting_hint: "warm sunset backlight through window",
+      location_props: ["desk", "notebook", "window frame"],
+      capture: { view: "interior", mirror: "unknown" },
+    };
+    const shot = await composeCameraRequest(
+      { mode: "direct" },
+      async () => result(winterNightScene),
+      "偏爱明亮自然光与带有岁月温度的手工质感，常搭配一抹明快暖色",
+    );
+    const prompt = shot.image.prompt;
+    expect(prompt).toContain("夜晚室内");
+    expect(prompt).toContain("窗外天色已黑");
+    expect(prompt).toContain("柔和暖色室内灯光");
+    expect(prompt).toContain("冬季室内氛围");
+    expect(prompt).toContain("书桌");
+    expect(prompt).toContain("笔记本");
+    expect(prompt).toContain("窗框");
+    expect(prompt).toContain("外搭宽松保暖针织开衫");
+    expect(prompt).not.toMatch(/夕阳|日光|明快/);
+    expect(prompt).not.toMatch(/棉T恤.*亚麻衬衫/);
+
+    // Winter outdoor night scene
+    const outdoorNight = await composeCameraRequest(
+      { mode: "direct" },
+      async () => result({
+        ...outside,
+        local_timestamp: "2026-12-29T20:45:00+08:00",
+        season: "winter",
+        lighting_hint: "soft ambient street lighting at night",
+        appearance: "短袖T恤配牛仔裤",
+      }),
+    );
+    expect(outdoorNight.image.prompt).toContain("夜晚室外柔和街灯");
+    expect(outdoorNight.image.prompt).toContain("冬季户外氛围");
+    expect(outdoorNight.image.prompt).toContain("外搭保暖冬装外套");
+
+    // Southern hemisphere December is summer daytime (no winter layering)
+    const sydneySummer = await composeCameraRequest(
+      { mode: "direct" },
+      async () => result({
+        event_id: "evt-sydney",
+        location: "窗边客厅",
+        activity: "看书",
+        appearance: "水洗棉T恤配牛仔裤",
+        local_timestamp: "2026-12-29T14:00:00+11:00",
+        timezone: "Australia/Sydney",
+        lighting_hint: "soft natural window light",
+        capture: { view: "interior", mirror: "unknown" },
+      }),
+      "明快自然",
+    );
+    expect(sydneySummer.image.prompt).toContain("柔和窗边自然光");
+    expect(sydneySummer.image.prompt).toContain("色调明快、自然");
+    expect(sydneySummer.image.prompt).not.toContain("冬季");
+    expect(sydneySummer.image.prompt).not.toContain("针织开衫");
+  });
+
+  it("preserves VISUAL_MISSING on ungrounded locations, honors observed_timestamp over local_timestamp, and handles extended outfit cases", async () => {
+    await expect(
+      composeCameraRequest(
+        { mode: "direct" },
+        async () => result({
+          event_id: "evt-unknown-loc",
+          location: "某处神秘未知空间",
+          activity: "休息",
+          appearance: "米白针织衫",
+          local_timestamp: "2026-12-29T20:30:00+08:00",
+          season: "winter",
+          capture: { view: "interior", mirror: "unknown" },
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "VISUAL_MISSING" });
+
+    // Macro/active scene started at 15:00 but observed at 19:30 in winter -> night indoor lighting
+    const observedAtNight = await composeCameraRequest(
+      { mode: "direct" },
+      async () => result({
+        event_id: "evt-macro-cross-sunset",
+        location: "家中客厅窗边",
+        activity: "看书",
+        appearance: "米白针织衫",
+        local_timestamp: "2026-12-29T15:00:00+08:00",
+        observed_timestamp: "2026-12-29T19:30:00+08:00",
+        season: "winter",
+        lighting_hint: "soft natural window light",
+        capture: { view: "interior", mirror: "unknown" },
+      }),
+    );
+    expect(observedAtNight.image.prompt).toContain("夜晚室内");
+    expect(observedAtNight.image.prompt).toContain("窗外天色已黑");
+    expect(observedAtNight.image.prompt).not.toMatch(/自然光|日光/);
+
+    // History shot without observed_timestamp keeps historical afternoon daylight
+    const historyAfternoon = await composeCameraRequest(
+      { mode: "direct", intent: "history", historyQuery: "下午看书" },
+      async () => result({
+        event_id: "evt-macro-cross-sunset",
+        location: "家中客厅窗边",
+        activity: "看书",
+        appearance: "米白针织衫",
+        local_timestamp: "2026-12-29T15:00:00+08:00",
+        season: "winter",
+        lighting_hint: "soft natural window light",
+        capture: { view: "interior", mirror: "unknown" },
+      }, "past_point"),
+    );
+    expect(historyAfternoon.image.prompt).toContain("柔和窗边自然光");
+    expect(historyAfternoon.image.prompt).not.toContain("夜晚室内");
+
+    // Extended alternative phrasing + winter summer-dress layering
+    const extendedAlt = await composeCameraRequest(
+      { mode: "direct" },
+      async () => result({
+        event_id: "evt-alt-extended",
+        location: "书房",
+        activity: "画图",
+        appearance: "一件水洗棉T恤或者一件旧亚麻衬衫配阔腿棉裤",
+        local_timestamp: "2026-12-29T20:00:00+08:00",
+        season: "winter",
+        capture: { view: "interior", mirror: "unknown" },
+      }),
+    );
+    expect(extendedAlt.image.prompt).not.toMatch(/棉T恤.*亚麻衬衫/);
+
+    const winterSundress = await composeCameraRequest(
+      { mode: "direct" },
+      async () => result({
+        event_id: "evt-winter-dress",
+        location: "家中客厅",
+        activity: "聊天",
+        appearance: "白色棉质连衣裙",
+        local_timestamp: "2026-12-29T20:00:00+08:00",
+        season: "winter",
+        capture: { view: "interior", mirror: "unknown" },
+      }),
+    );
+    expect(winterSundress.image.prompt).toContain("外搭宽松保暖针织开衫");
+  });
+
+  it("discovers SceneProvider v1 dynamically regardless of load order and falls back to standalone after dispose", async () => {
+    const scopeKey = normalizeWorkspaceScope(workspace);
+    const registered: Array<(c: CameraContext) => ReturnType<typeof createSelfieTool<Record<string, unknown>>>> = [];
+    const pluginApi = {
+      config: { agents: { defaults: { mediaModels: { image: { primary: "google/test" } } } } },
+      runtime: host.api.runtime,
+      registerTool(factory: (c: CameraContext) => ReturnType<typeof createSelfieTool<Record<string, unknown>>>) {
+        registered.push(factory);
+      },
+    };
+    registerStellaSelfiePlugin(pluginApi, { listAgentIds: agents });
+    expect(registered).toHaveLength(1);
+
+    // 1. No provider yet -> standalone mode rejects current-scene requests without setting
+    const standaloneTool = registered[0]!(ctx);
+    expect(standaloneTool.description).toContain("Standalone mode");
+    expect((await standaloneTool.execute("tc-standalone", { mode: "direct" })).details).toMatchObject({ ok: false });
+
+    // 2. Register SceneProvider AFTER native.register() -> automatic linked mode + toolCallId forwarded
+    const seenRequests: Array<{ toolCallId: string; runId?: string; agentId: string; sessionKey: string }> = [];
+    const dispose = registerSceneProvider({
+      version: 1,
+      pluginId: "stella-timeline-plugin",
+      matchesScope: (ws, id) => ws === scopeKey && id === "main",
+      async readScene(req) {
+        seenRequests.push({ toolCallId: req.toolCallId, runId: req.runId, agentId: req.agentId, sessionKey: req.sessionKey });
+        if (req.toolCallId === "tc-fail") {
+          return { ok: false, code: "TRANSITION_FAILED", message: "现场变更失败，未拍摄。" };
+        }
+        return { ok: true, resolved: result(fitted).resolved };
+      },
+    });
+    try {
+      const linkedCtx = { ...ctx, runId: "run-42" };
+      const linkedTool = registered[0]!(linkedCtx);
+      expect(linkedTool.description).toContain("Linked timeline mode");
+      const ok = await linkedTool.execute("tc-123", { mode: "mirror" });
+      expect(ok.details).toMatchObject({ ok: true, eventId: fitted.event_id });
+      expect(seenRequests[0]).toEqual({ toolCallId: "tc-123", runId: "run-42", agentId: "main", sessionKey: ctx.sessionKey });
+
+      const failed = await linkedTool.execute("tc-fail", { mode: "mirror" });
+      expect(failed.details).toMatchObject({ ok: false, code: "TRANSITION_FAILED" });
+    } finally {
+      dispose();
+    }
+
+    // 3. After provider dispose() -> cleanly reverts to standalone mode
+    const afterDispose = registered[0]!(ctx);
+    expect(afterDispose.description).toContain("Standalone mode");
   });
 });

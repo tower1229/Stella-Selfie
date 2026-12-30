@@ -24,15 +24,12 @@
     "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.json",
     "test": "vitest run",
     "test:watch": "vitest",
-    "verify:bundle": "node ./scripts/verify-bundle.mjs",
-    "smoke": "npm run build && node dist/scripts/smoke.js",
-    "sync:local": "node ./scripts/sync-local-openclaw.mjs",
-    "release:clawhub": "node ./scripts/release-clawhub.mjs"
+    "sync:local-openclaw": "node ./scripts/sync-local-openclaw.mjs"
   },
   "dependencies": {},
   "devDependencies": {
     "@types/node": "^25.5.2",
-    "typescript": "^6.0.2",
+    "typescript": "^7.1.2",
     "vitest": "^4.1.12"
   },
   "main": "./dist/scripts/native.js",
@@ -43,8 +40,10 @@
     "assets/cities.md",
     "openclaw.plugin.json",
     "references/plugin-integration.md",
+    "README.md",
     "README_CN.md",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "LICENSE"
   ],
   "openclaw": {
     "extensions": [
