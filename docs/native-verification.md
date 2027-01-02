@@ -1,4 +1,6 @@
-# 原生生图关键路径验证
+# 原生生图关键路径验证（历史记录）
+
+本记录只覆盖文中当时的版本。请用[现行步骤](tri-suite/acceptance.md)重新验收。
 
 日期：2026-11-01。宿主：OpenClaw `2026.10.9 (8b18b55)`，Windows，Agent `main`。验证目标为 `google/gemini-3-pro-image`、2K、单图、带本地主头像，不指定画幅。
 

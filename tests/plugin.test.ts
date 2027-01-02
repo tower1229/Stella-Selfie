@@ -5,10 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { generateForPlugin, type ImageProvider, type ImageRequest, type NativeImageResult, type StellaHost } from "../scripts/plugin";
 import * as images from "../scripts/images";
 
-const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64");
+import { jpeg, png, pngWithGps, testMedia, webp } from "./image-fixtures";
 const provider = {
   id: "google",
-  models: ["gemini-3-pro-image", "gemini-3.1-flash-image"],
+  models: ["gemini-nano-banana-3", "gemini-3-pro-image", "gemini-3.1-flash-image"],
   capabilities: {
     edit: { enabled: true, maxInputImages: 5, supportsResolution: true, supportsAspectRatio: true },
     geometry: { aspectRatios: ["1:1", "3:4"], resolutions: ["1K", "2K", "4K"] },
@@ -22,7 +22,7 @@ describe("plugin native in-memory integration", () => {
   let host: StellaHost<Record<string, unknown>>;
   let generate: ReturnType<typeof vi.fn<StellaHost<Record<string, unknown>>["runtime"]["imageGeneration"]["generate"]>>;
   let warnings: string[];
-  const request: ImageRequest = { schemaVersion: 1, prompt: 'A selfie of this person, 中文 "quote" & literal $text.\nLooking into the lens.' };
+  const request: ImageRequest = { schemaVersion: 2, agentId: "main", prompt: 'A selfie of this person, 中文 "quote" & literal $text.\nLooking into the lens.' };
   const listAgentIds = () => ["main", "stella"];
   function call(r: ImageRequest = request) {
     return generateForPlugin(host, { listAgentIds, onWarning: m => warnings.push(m) }, r);
@@ -45,12 +45,13 @@ describe("plugin native in-memory integration", () => {
     generate = vi.fn().mockResolvedValue({
       images: [{ buffer: png, mimeType: "image/png" }],
       provider: "google",
-      model: "gemini-3-pro-image",
+      model: "gemini-nano-banana-3",
       ignoredOverrides: [],
     } satisfies NativeImageResult);
     host = {
       config,
       runtime: {
+        media: testMedia(),
         agent: {
           resolveAgentWorkspaceDir: vi.fn(() => workspace),
           resolveAgentDir: vi.fn((_cfg, id) => path.join(root, "auth", id)),
@@ -65,13 +66,24 @@ describe("plugin native in-memory integration", () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  it("ignores legacy skills.entries.stella-selfie and requires host mediaModels or plugin model", async () => {
+  it("uses the manifest's Nano Banana 3 default without host mediaModels and ignores legacy skill settings", async () => {
     config.agents = {};
     config.skills = { entries: { "stella-selfie": { config: { model: "google/gemini-3-pro-image" } } } };
-    const missing = await call();
-    expect(missing).toMatchObject({ ok: false, error: { code: "CONFIG_INVALID", stage: "validate" } });
-    expect(generate).not.toHaveBeenCalled();
+    expect(await call()).toMatchObject({ ok: true });
+    const manifest = JSON.parse(fs.readFileSync("openclaw.plugin.json", "utf8"));
+    expect(manifest.configSchema.properties.model.default).toBe("google/gemini-nano-banana-3");
+    expect(generate.mock.calls[0][0].modelOverride).toBe(manifest.configSchema.properties.model.default);
+  });
 
+  it("rejects an unsupported default before generation without falling back to the host model", async () => {
+    setProviders({ ...provider, models: ["gemini-3-pro-image"] });
+    expect(await call()).toMatchObject({
+      ok: false, error: { code: "CONFIG_INVALID", stage: "validate", generationOutcome: "not_started" },
+    });
+    expect(generate).not.toHaveBeenCalled();
+  });
+
+  it("honors the explicit plugin model and ignores legacy environment variables", async () => {
     options({ model: "google/gemini-3.1-flash-image" });
     vi.stubEnv("AvatarMaxRefs", "99");
     generate.mockResolvedValue({
@@ -104,7 +116,8 @@ describe("plugin native in-memory integration", () => {
     const result = await call();
     expect(result).toMatchObject({ ok: true, agentId: "main", image: { buffer: png, mimeType: "image/png" } });
     if (!result.ok) throw new Error("Expected success");
-    expect(result.image.buffer).toBe(png);
+    expect(result.image.buffer).not.toBe(png);
+    expect(result.image.buffer.equals(png)).toBe(true);
     expect(result).not.toHaveProperty("material");
     expect(result).not.toHaveProperty("filePath");
     expect(Number.isNaN(Date.parse(result.generatedAt))).toBe(false);
@@ -116,9 +129,9 @@ describe("plugin native in-memory integration", () => {
       prompt: request.prompt,
       count: 1,
       resolution: "2K",
-      modelOverride: "google/gemini-3-pro-image",
+      modelOverride: "google/gemini-nano-banana-3",
       autoProviderFallback: false,
-      agentDir: path.join(root, "auth", "main"),
+      agentId: "main", agentDir: path.join(root, "auth", "main"),
     });
     expect(params.inputImages).toEqual([{ buffer: png, mimeType: "image/png" }]);
     expect(params).not.toHaveProperty("aspectRatio");
@@ -129,7 +142,7 @@ describe("plugin native in-memory integration", () => {
   it("uses the bound Agent for both workspace and auth and passes explicit image hints", async () => {
     expect(await call({ ...request, agentId: "stella", resolution: "4K", aspectRatio: "3:4" })).toMatchObject({ ok: true, agentId: "stella" });
     expect(host.runtime.agent.resolveAgentWorkspaceDir).toHaveBeenCalledWith(config, "stella");
-    expect(generate.mock.calls[0][0]).toMatchObject({ agentDir: path.join(root, "auth", "stella"), resolution: "4K", aspectRatio: "3:4" });
+    expect(generate.mock.calls[0][0]).toMatchObject({ agentId: "stella", agentDir: path.join(root, "auth", "stella"), resolution: "4K", aspectRatio: "3:4" });
   });
 
   it("fails if main is not configured; it does not select the sole other Agent", async () => {
@@ -141,7 +154,7 @@ describe("plugin native in-memory integration", () => {
     expect(host.runtime.agent.resolveAgentWorkspaceDir).not.toHaveBeenCalled();
   });
 
-  it.each([{ count: 2 }, { target: "elsewhere" }, { saveDir: "anywhere" }, { description: true }, { schemaVersion: 2 }, { resolution: "8K" }, { aspectRatio: "0:0" }])(
+  it.each([{ count: 2 }, { target: "elsewhere" }, { saveDir: "anywhere" }, { description: true }, { schemaVersion: 1 }, { agentId: undefined }, { resolution: "8K" }, { aspectRatio: "0:0" }])(
     "rejects unsupported request fields and hints before generation: %j", async extra => {
       const result = await call({ ...request, ...extra } as ImageRequest);
       expect(result).toMatchObject({ ok: false, error: { code: "INPUT_INVALID" } });
@@ -179,6 +192,67 @@ describe("plugin native in-memory integration", () => {
     },
   );
 
+  it.each([
+    ["jpeg", Buffer.from("ffd8ffd9", "hex")],
+    ["jpeg", jpeg.subarray(0, -2)],
+    ["jpeg", Buffer.concat([jpeg, Buffer.from("trailer")])],
+    ["png", png.subarray(0, 24)],
+    ["png", png.subarray(0, -12)],
+    ["png", Buffer.concat([png.subarray(0, 33), png.subarray(-12)])],
+    ["webp", webp.subarray(0, 16)],
+    ["webp", webp.subarray(0, -1)],
+  ] as const)("rejects truncated or empty %s on both sides of the provider boundary (%#)", async (ext, buffer) => {
+    const avatar = path.join(workspace, "assets", "main.png");
+    fs.writeFileSync(avatar, buffer);
+    expect(await call()).toMatchObject({
+      ok: false, error: { code: "NO_VALID_REFERENCE", stage: "reference", generationOutcome: "not_started" },
+    });
+    expect(generate).not.toHaveBeenCalled();
+
+    fs.writeFileSync(avatar, png);
+    generate.mockResolvedValueOnce({
+      images: [{ buffer, mimeType: "image/" + ext }], provider: "google", model: "gemini-nano-banana-3", ignoredOverrides: [],
+    });
+    expect(await call()).toMatchObject({
+      ok: false, error: { code: "OUTPUT_INVALID", stage: "generate", generationOutcome: "succeeded" },
+    });
+    expect(generate).toHaveBeenCalledTimes(1);
+  });
+
+  it("requires the host decoder and protects the provider call from a decode error", async () => {
+    const probe = vi.spyOn(host.runtime.media, "resizeToJpeg").mockRejectedValueOnce(new Error("PRIVATE_PATH"));
+    const first = await call();
+    expect(first).toMatchObject({ ok: false, error: { code: "NO_VALID_REFERENCE", generationOutcome: "not_started" } });
+    expect(probe).toHaveBeenCalledWith({ buffer: png, maxSide: 1, quality: 75 });
+    expect(JSON.stringify([first, warnings])).not.toContain("PRIVATE_PATH");
+    Reflect.deleteProperty(host.runtime.media, "resizeToJpeg");
+    expect(await call()).toMatchObject({ ok: false, error: { code: "MEDIA_UNAVAILABLE", generationOutcome: "not_started" } });
+    expect(generate).not.toHaveBeenCalled();
+  });
+
+  it("rejects a decoder failure after generation without disclosing details or repeating the call", async () => {
+    const decode = vi.spyOn(host.runtime.media, "resizeToJpeg")
+      .mockResolvedValueOnce(jpeg).mockRejectedValueOnce(new Error("PRIVATE_BYTES"));
+    const result = await call();
+    expect(decode).toHaveBeenCalledTimes(2);
+    expect(result).toMatchObject({ ok: false, error: { code: "OUTPUT_INVALID", stage: "generate", generationOutcome: "succeeded" } });
+    expect(JSON.stringify(result)).not.toContain("PRIVATE_BYTES");
+    expect(generate).toHaveBeenCalledTimes(1);
+  });
+
+  it("skips a damaged optional picture and still selects the next intact reference", async () => {
+    options({ AvatarBlendEnabled: true, AvatarMaxRefs: 2 });
+    fs.mkdirSync(path.join(workspace, "assets", "extras"));
+    fs.appendFileSync(path.join(workspace, "IDENTITY.md"), "AvatarsDir: assets/extras\n");
+    fs.writeFileSync(path.join(workspace, "assets/extras/z.webp"), webp);
+    fs.writeFileSync(path.join(workspace, "assets/extras/a.jpg"), Buffer.from("ffd8ffd9", "hex"));
+    expect(await call()).toMatchObject({ ok: true });
+    expect(warnings).toContain("Invalid optional reference image.");
+    expect(generate.mock.calls[0][0].inputImages).toEqual([
+      { buffer: png, mimeType: "image/png" }, { buffer: webp, mimeType: "image/webp" },
+    ]);
+  });
+
   it("rejects ambiguous identity without choosing an image or rewriting the file", async () => {
     const identity = "Avatar: assets/main.png\n- **Avatar:** assets/private.png\n";
     const file = path.join(workspace, "IDENTITY.md");
@@ -206,9 +280,7 @@ describe("plugin native in-memory integration", () => {
   });
 
   it("strips EXIF/GPS location metadata in memory even when called without camera wrapper", async () => {
-    const chunk = Buffer.concat([Buffer.from([0, 0, 0, 3]), Buffer.from("eXIfGPS"), Buffer.alloc(4)]);
-    const withGps = Buffer.concat([png.subarray(0, 33), chunk, png.subarray(33)]);
-    fs.writeFileSync(path.join(workspace, "assets", "main.png"), withGps);
+    fs.writeFileSync(path.join(workspace, "assets", "main.png"), pngWithGps);
     expect(await call()).toMatchObject({ ok: true });
     expect(generate.mock.calls[0][0].inputImages[0].buffer.includes("GPS")).toBe(false);
   });
@@ -240,7 +312,7 @@ describe("plugin native in-memory integration", () => {
     expect(generate).not.toHaveBeenCalled();
   });
 
-  it.each([{ model: null }, { model: "google" }, { model: "google/unknown" }, { AvatarMaxRefs: 6 }, { AvatarMaxRefs: "3junk" }, { AvatarBlendEnabled: null }])(
+  it.each([{ model: null }, { model: "" }, { model: "google" }, { model: "google/unknown" }, { AvatarMaxRefs: 6 }, { AvatarMaxRefs: "3junk" }, { AvatarBlendEnabled: null }])(
     "rejects invalid native configuration without calling generation: %j", async value => {
       options(value);
       expect(await call()).toMatchObject({ ok: false, error: { code: "CONFIG_INVALID" } });
@@ -296,7 +368,7 @@ describe("plugin native in-memory integration", () => {
     generate.mockImplementationOnce(async params => {
       fs.writeFileSync(path.join(workspace, "assets/main.png"), "changed after dispatch");
       expect(params.inputImages[0].buffer).toEqual(png);
-      return { images: [{ buffer: png, mimeType: "image/png" }], provider: "google", model: "gemini-3-pro-image", ignoredOverrides: [] };
+      return { images: [{ buffer: png, mimeType: "image/png" }], provider: "google", model: "gemini-nano-banana-3", ignoredOverrides: [] };
     });
     expect(await call()).toMatchObject({ ok: true });
     expect(spy).toHaveBeenCalledTimes(1);
@@ -308,16 +380,17 @@ describe("plugin native in-memory integration", () => {
     { images: [{ buffer: Buffer.alloc(0), mimeType: "image/png" }] },
     { images: [{ buffer: png, mimeType: "image/jpeg" }] },
     { provider: "fal" },
+    { model: "gemini-3-pro-image" },
     { ignoredOverrides: [{ key: "resolution", value: "2K" }] },
   ])("reports invalid native outputs without retrying or fabricating a file: %j", async override => {
-    generate.mockResolvedValue({ images: [{ buffer: png, mimeType: "image/png" }], provider: "google", model: "gemini-3-pro-image", ignoredOverrides: [], ...override });
+    generate.mockResolvedValue({ images: [{ buffer: png, mimeType: "image/png" }], provider: "google", model: "gemini-nano-banana-3", ignoredOverrides: [], ...override });
     expect(await call()).toMatchObject({ ok: false, error: { code: "OUTPUT_INVALID", generationOutcome: "succeeded" } });
     expect(generate).toHaveBeenCalledTimes(1);
     expect(fs.existsSync(path.join(workspace, "stella-selfie"))).toBe(false);
   });
 
   it("returns an explicit timeout with uncertain outcome and never echoes the raw credential", async () => {
-    generate.mockRejectedValue(new Error("request timed out; api_key=private-test-key"));
+    generate.mockRejectedValue(Object.assign(new Error("api_key=private-test-key"), { code: "ETIMEDOUT" }));
     const result = await call();
     expect(result).toMatchObject({ ok: false, error: { code: "TIMEOUT", stage: "generate", generationOutcome: "unknown" } });
     expect(JSON.stringify(result)).not.toContain("private-test-key");
@@ -329,22 +402,23 @@ describe("plugin native in-memory integration", () => {
     const references = path.join(root, "other approved references");
     fs.mkdirSync(other);
     fs.mkdirSync(references);
-    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
     fs.writeFileSync(path.join(references, "other.jpg"), jpeg);
     fs.writeFileSync(path.join(other, "IDENTITY.md"), `Avatar: ${path.join(references, "other.jpg")}\n`);
     const otherConfig = {
       agents: { defaults: { mediaModels: { image: { primary: "google/gemini-3-pro-image" } } } },
-      plugins: { entries: { "stella-selfie": { config: { AvatarAllowedRoots: [references], AvatarMaxRefs: 1 } } } },
+      plugins: { entries: { "stella-selfie": { config: { model: "google/gemini-3-pro-image", AvatarAllowedRoots: [references], AvatarMaxRefs: 1 } } } },
     };
     const otherGenerate = vi.fn(async (params) => {
       await Promise.resolve();
       expect(params.inputImages[0].buffer).toEqual(jpeg);
+      expect(params.agentId).toBe("other");
       expect(params.agentDir).toBe(path.join(root, "auth/other"));
       return { images: [{ buffer: png, mimeType: "image/png" }], provider: "google", model: "gemini-3-pro-image", ignoredOverrides: [] };
     });
     const otherHost = {
       config: otherConfig,
       runtime: {
+        media: testMedia(),
         agent: { resolveAgentWorkspaceDir: () => other, resolveAgentDir: () => path.join(root, "auth/other") },
         imageGeneration: { listProviders: () => [provider], generate: otherGenerate },
       },
@@ -355,6 +429,8 @@ describe("plugin native in-memory integration", () => {
     ]);
     expect(first).toMatchObject({ ok: true, agentId: "main" });
     expect(second).toMatchObject({ ok: true, agentId: "other" });
+    expect(generate.mock.calls[0][0].modelOverride).toBe("google/gemini-nano-banana-3");
+    expect(otherGenerate.mock.calls[0][0].modelOverride).toBe("google/gemini-3-pro-image");
     expect(generate.mock.calls[0][0].inputImages[0].buffer).toEqual(png);
     expect(generate).toHaveBeenCalledTimes(1);
     expect(otherGenerate).toHaveBeenCalledTimes(1);

@@ -1,19 +1,21 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { withoutLocationMetadata } from "./reference-metadata";
 import { parseIdentity } from "./identity";
 import { selectAvatars } from "./avatars";
-import { inspectImage, MAX_REFERENCE_IMAGES } from "./images";
+import { MAX_REFERENCE_IMAGES, validateOutputImage, type ImageMedia } from "./images";
 import { InputError, localActionHint, normalizeNativeError } from "./errors";
 import { photoPrompt, type PhotoCity } from "./photo-city";
 export { InputError };
 
+const DEFAULT_IMAGE_MODEL = "google/gemini-nano-banana-3";
 export const AGENT_ID = /^[a-z0-9][a-z0-9_-]*$/;
 export const RESOLUTIONS = ["1K", "2K", "4K"] as const;
 export type Resolution = typeof RESOLUTIONS[number];
 export interface ImageAsset { buffer: Buffer; mimeType: string; fileName?: string }
 export interface NativeGenerateParams<C> {
   cfg: C;
+  agentId: string;
+  signal?: AbortSignal;
   agentDir: string;
   prompt: string;
   modelOverride: string;
@@ -42,6 +44,7 @@ export interface NativeImageResult {
 export interface StellaHost<C> {
   config: C;
   runtime: {
+    media: ImageMedia;
     agent: {
       resolveAgentWorkspaceDir(cfg: C, agentId: string): string;
       resolveAgentDir(cfg: C, agentId: string): string;
@@ -55,26 +58,27 @@ export interface StellaHost<C> {
 export interface ImagePreparationHost<C> {
   config: C;
   runtime: {
+    media: ImageMedia;
     agent: StellaHost<C>["runtime"]["agent"];
     imageGeneration: Pick<StellaHost<C>["runtime"]["imageGeneration"], "listProviders">;
   };
 }
 export interface ImageRequest {
-  schemaVersion: 1;
-  agentId?: string;
+  schemaVersion: 2;
+  agentId: string;
   prompt: string;
   geography?: PhotoCity;
   resolution?: Resolution;
   aspectRatio?: string;
 }
 export type ImageResult = {
-  schemaVersion: 1;
+  schemaVersion: 2;
   ok: true;
   agentId: string;
   generatedAt: string;
   image: ImageAsset;
 } | {
-  schemaVersion: 1;
+  schemaVersion: 2;
   ok: false;
   error: {
     code: string;
@@ -103,15 +107,21 @@ function object(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? value as Record<string, unknown> : {};
 }
+export const MAX_PROMPT = 6000;
+export function validText(value: unknown, max: number): value is string {
+  return typeof value === "string" && value.length <= max && !!value.trim() &&
+    !value.includes("\0") && Buffer.from(value).toString("utf8") === value;
+}
+
 function validateRequest(value: unknown): ImageRequest {
   const r = object(value);
   const allowed = ["schemaVersion", "agentId", "prompt", "resolution", "aspectRatio", "geography"];
-  if (Object.keys(r).some(key => !allowed.includes(key)) || r.schemaVersion !== 1 ||
-      typeof r.prompt !== "string" || !r.prompt.trim() || r.prompt.includes("\0") ||
-      (r.agentId !== undefined && (typeof r.agentId !== "string" || !AGENT_ID.test(r.agentId))) ||
+  if (Object.keys(r).some(key => !allowed.includes(key)) || r.schemaVersion !== 2 ||
+      !validText(r.prompt, MAX_PROMPT) ||
+      typeof r.agentId !== "string" || !AGENT_ID.test(r.agentId) ||
       (r.resolution !== undefined && (typeof r.resolution !== "string" || !(RESOLUTIONS as readonly string[]).includes(r.resolution))) ||
-      (r.aspectRatio !== undefined && (typeof r.aspectRatio !== "string" || !/^\d+:\d+$/.test(r.aspectRatio)))) {
-    throw new InputError("INPUT_INVALID", "Use a v1 single-image request with prompt and optional agentId, geography, resolution and aspectRatio.");
+      (r.aspectRatio !== undefined && (typeof r.aspectRatio !== "string" || !/^[1-9]\d{0,2}:[1-9]\d{0,2}$/.test(r.aspectRatio)))) {
+    throw new InputError("INPUT_INVALID", "Use a v2 single-image request with agentId, prompt and optional geography, resolution and aspectRatio.");
   }
   return r as unknown as ImageRequest;
 }
@@ -151,9 +161,8 @@ function settings(config: unknown, workspace: string, camera?: CameraConfig) {
   }
   const options = object(entry);
   const get = (key: string, fallback: unknown) => (Object.hasOwn(options, key) ? options[key] : fallback);
-  const image = object(object(object(cfg.agents).defaults).mediaModels).image;
-  const defaultModel = typeof image === "string" ? image : object(image).primary;
-  const parsed = parseModelRef(options.model === undefined ? defaultModel : options.model);
+  const { model = DEFAULT_IMAGE_MODEL } = options;
+  const parsed = parseModelRef(model);
   const blend = get("AvatarBlendEnabled", true);
   const max = get("AvatarMaxRefs", 1);
   const rawRoots = get("AvatarAllowedRoots", undefined);
@@ -186,7 +195,7 @@ function settings(config: unknown, workspace: string, camera?: CameraConfig) {
 function resolveImageModelPreparation<C>(
   api: ImagePreparationHost<C>, integration: PluginIntegration<C>, options: CaptureOptions,
 ) {
-  const agentId = options.agentId ?? "main";
+  const { agentId } = options;
   if (!integration.listAgentIds(api.config).includes(agentId)) {
     throw new InputError("AGENT_NOT_FOUND", `The bound Agent '${agentId}' does not exist.`);
   }
@@ -214,10 +223,13 @@ function resolveImageModelPreparation<C>(
 
 type CaptureOptions = Pick<ImageRequest, "agentId" | "aspectRatio" | "resolution">;
 
-function prepareCapture<C>(
+async function prepareCapture<C>(
   api: ImagePreparationHost<C>, integration: PluginIntegration<C>, request: CaptureOptions, onReference: () => void,
 ) {
   const { agentId, workspace, agentDir, config, effectiveResolution } = resolveImageModelPreparation(api, integration, request);
+  if (typeof api.runtime.media?.resizeToJpeg !== "function") {
+    throw new InputError("MEDIA_UNAVAILABLE", "The host image decoder is unavailable.");
+  }
   onReference();
   let identity: ReturnType<typeof parseIdentity>;
   try { identity = parseIdentity(workspace); }
@@ -225,17 +237,16 @@ function prepareCapture<C>(
     if (error instanceof InputError) throw error;
     throw new InputError("IDENTITY_UNREADABLE", "The bound Agent IDENTITY.md could not be read.");
   }
-  const references = selectAvatars({
+  const references = await selectAvatars({
+    media: api.runtime.media,
     ...identity, avatarMaxRefs: config.max, avatarBlendEnabled: config.blend,
     allowedRoots: config.allowedRoots, onWarning: integration.onWarning ?? (() => {}),
   });
   if (references.length === 0) throw new InputError("NO_VALID_REFERENCE", "Set Avatar in IDENTITY.md to a valid, authorized local JPEG, PNG or WebP image.");
   // First-read bytes cross the runtime boundary; do not reopen the original path.
-  const inputImages: ImageAsset[] = references.map(({ buffer, mimeType }) => ({
-    buffer: withoutLocationMetadata(buffer, mimeType), mimeType,
-  }));
+  const inputImages: ImageAsset[] = references.map(({ buffer, mimeType }) => ({ buffer, mimeType }));
   const params: Omit<NativeGenerateParams<C>, "prompt"> = {
-    cfg: api.config, agentDir, modelOverride: config.model, autoProviderFallback: false, count: 1, inputImages,
+    cfg: api.config, agentId, agentDir, modelOverride: config.model, autoProviderFallback: false, count: 1, inputImages,
     ...(effectiveResolution !== undefined ? { resolution: effectiveResolution } : {}),
     ...(request.aspectRatio !== undefined ? { aspectRatio: request.aspectRatio } : {}),
   };
@@ -243,75 +254,59 @@ function prepareCapture<C>(
 }
 
 /** Shared validated inputs for native chat tools and in-process plugin calls. */
-export function prepareImageRequest<C>(
+export async function prepareImageRequest<C>(
   api: ImagePreparationHost<C>, integration: PluginIntegration<C>, value: ImageRequest,
   onReference: () => void = () => {},
 ) {
   const request = validateRequest(value);
   const prompt = photoPrompt(request.prompt, request.geography);
-  const { agentId, workspace, params } = prepareCapture(api, integration, request, onReference);
+  const { agentId, workspace, params } = await prepareCapture(api, integration, request, onReference);
   return { agentId, workspace, params: { ...params, prompt } };
 }
 
-/** Validate once before Her may commit a scene. Keep the checked reference bytes local. */
-export function prepareCamera<C>(
-  api: StellaHost<C>, integration: PluginIntegration<C>, options: CaptureOptions, onReference: () => void,
-) {
-  const { agentId, params, workspace } = prepareCapture(api, integration, options, onReference);
-  return {
-    workspace,
-    generate(image: ImageRequest) {
-      return render(api, () => {
-        const request = validateRequest(image);
-        return { agentId, params: { ...params, prompt: photoPrompt(request.prompt, request.geography) } };
-      });
-    },
-  };
+type Prepared<C> = Awaited<ReturnType<typeof prepareImageRequest<C>>>;
+type ImageFailure = Extract<ImageResult, { ok: false }>["error"];
+
+function failure(error: unknown, stage: ImageFailure["stage"], generationOutcome: ImageFailure["generationOutcome"]): ImageResult {
+  // Never expose decoder diagnostics, provider responses or private paths to the caller.
+  const details = error instanceof InputError
+    ? { code: error.code, message: error.message, actionHint: localActionHint(error.code) }
+    : normalizeNativeError(error);
+  return { schemaVersion: 2, ok: false, error: { ...details, stage, generationOutcome } };
 }
 
-/** Generate one in-memory persona image. The caller owns preview, persistence and publishing. */
-export async function generateForPlugin<C>(
-  api: StellaHost<C>, integration: PluginIntegration<C>, value: ImageRequest,
+/** Execute the exact, checked in-memory request once. No automatic provider fallback or retry. */
+export async function generatePrepared<C>(
+  api: StellaHost<C>, { agentId, params }: Prepared<C>, signal?: AbortSignal,
 ): Promise<ImageResult> {
-  return render(api, onReference => prepareImageRequest(api, integration, value, onReference));
-}
-
-async function render<C>(
-  api: StellaHost<C>, prepare: (onReference: () => void) => { agentId: string; params: NativeGenerateParams<C> },
-): Promise<ImageResult> {
-  let stage: "validate" | "reference" | "generate" = "validate";
-  let generationOutcome: "not_started" | "succeeded" | "unknown" = "not_started";
+  let outcome: ImageFailure["generationOutcome"] = "unknown";
   try {
-    const { agentId, params } = prepare(() => { stage = "reference"; });
-    stage = "generate";
-    generationOutcome = "unknown";
-    const result = await api.runtime.imageGeneration.generate(params);
-    generationOutcome = "succeeded";
+    const result = await api.runtime.imageGeneration.generate(signal ? { ...params, signal } : params);
+    outcome = "succeeded";
     const { providerId, modelId, model } = parseModelRef(params.modelOverride);
     const image = result.images[0];
     if (result.provider !== providerId || !modelAccepted([result.model], modelId, model) ||
         result.ignoredOverrides.length > 0 || result.images.length !== 1 || !image || !Buffer.isBuffer(image.buffer)) {
       throw new InputError("OUTPUT_INVALID", "The native result did not satisfy the single-image request.");
     }
-    // Native output limits belong to the host; the 20 MiB reference cap is not an output cap.
-    let format: ReturnType<typeof inspectImage>;
-    try { format = inspectImage(image.buffer, image.buffer.length); }
+    let checked: ImageAsset;
+    try { checked = await validateOutputImage(api.runtime.media, image); }
     catch { throw new InputError("OUTPUT_INVALID", "The native provider returned an empty or invalid image."); }
-    if (format.mimeType !== image.mimeType) throw new InputError("OUTPUT_INVALID", "The image content and MIME type disagree.");
-    return { schemaVersion: 1, ok: true, agentId, generatedAt: new Date().toISOString(),
-      image: { buffer: image.buffer, mimeType: format.mimeType } };
+    return { schemaVersion: 2, ok: true, agentId, generatedAt: new Date().toISOString(), image: checked };
   } catch (error) {
-    if (error instanceof InputError) {
-      return { schemaVersion: 1, ok: false, error: {
-        code: error.code, stage, generationOutcome, message: error.message,
-        actionHint: localActionHint(error.code),
-      } };
-    }
-    const details = normalizeNativeError(error);
-    return { schemaVersion: 1, ok: false, error: {
-      code: details.code, stage, generationOutcome,
-      // Never expose the provider's raw response, key, original error or stack to the calling workflow.
-      message: details.message, actionHint: details.actionHint,
-    } };
+    return failure(error, "generate", outcome);
+  }
+}
+
+/** Generate one in-memory image. The caller owns persistence and delivery. */
+export async function generateForPlugin<C>(
+  api: StellaHost<C>, integration: PluginIntegration<C>, value: ImageRequest,
+): Promise<ImageResult> {
+  let stage: ImageFailure["stage"] = "validate";
+  try {
+    const prepared = await prepareImageRequest(api, integration, value, () => { stage = "reference"; });
+    return generatePrepared(api, prepared);
+  } catch (error) {
+    return failure(error, stage, "not_started");
   }
 }

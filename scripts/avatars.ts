@@ -1,6 +1,6 @@
 import * as fs from "fs";
 import * as path from "path";
-import { isPathInside, readReferenceImage } from "./images";
+import { isPathInside, readReferenceImage, type ImageMedia } from "./images";
 
 const SUPPORTED_EXTENSIONS = new Set([".jpg", ".jpeg", ".png", ".webp"]);
 
@@ -51,35 +51,38 @@ export interface SelectedReference {
 }
 
 /** Require a valid primary Avatar before considering optional supplemental images. */
-export function selectAvatars(options: {
+export async function selectAvatars(options: {
+  media: ImageMedia;
   avatar: string | null;
   avatarsDir: string | null;
   avatarMaxRefs: number;
   avatarBlendEnabled: boolean;
   allowedRoots: string[];
   onWarning?: (message: string) => void;
-}): SelectedReference[] {
+}): Promise<SelectedReference[]> {
   const { avatar, avatarsDir, avatarMaxRefs, avatarBlendEnabled } = options;
-  const warn = options.onWarning ?? console.warn;
+  const warn = options.onWarning ?? (() => {});
+  async function checked(file: string): Promise<SelectedReference> {
+    const image = await readReferenceImage(file, options.allowedRoots, options.media);
+    return { filePath: toPosixPath(file), ...image };
+  }
 
   if (!avatar) return [];
-  let primary: ReturnType<typeof readReferenceImage>;
+  let primary: SelectedReference;
   try {
-    primary = readReferenceImage(avatar, options.allowedRoots);
-  } catch (err) {
-    warn(`[stella] Warning: Invalid Avatar: ${(err as Error).message}`);
+    primary = await checked(avatar);
+  } catch {
+    warn("Invalid Avatar in the configured reference directory.");
     return [];
   }
   const realAvatar = safeRealpath(avatar);
   if (!realAvatar) return [];
   const seenRealpaths = new Set([realAvatar]);
-  const result: SelectedReference[] = [
-    { filePath: toPosixPath(avatar), buffer: primary.data, mimeType: primary.mimeType },
-  ];
+  const result = [primary];
 
   if (avatarBlendEnabled && avatarsDir && avatarMaxRefs > 1) {
     if (!fs.existsSync(avatarsDir)) {
-      warn(`[stella] Warning: AvatarsDir not found: ${avatarsDir}`);
+      warn("AvatarsDir not found. Only the main reference is available.");
     } else {
       const directory = safeRealpath(avatarsDir);
       if (!directory || !options.allowedRoots.some(root => isPathInside(root, directory))) {
@@ -89,10 +92,8 @@ export function selectAvatars(options: {
       let entries: fs.Dirent[];
       try {
         entries = fs.readdirSync(directory, { withFileTypes: true });
-      } catch (err) {
-        warn(
-          `[stella] Warning: Cannot read AvatarsDir: ${avatarsDir} — ${(err as Error).message}`
-        );
+      } catch {
+        warn("Cannot read AvatarsDir. Only the main reference is available.");
         entries = [];
       }
 
@@ -110,7 +111,7 @@ export function selectAvatars(options: {
           const stat = fs.statSync(filePath);
           candidates.push({ filePath, time: getFileTime(stat) });
         } catch {
-          // Skip unreadable files silently
+          warn("Skipped an unreadable optional reference.");
         }
       }
 
@@ -123,16 +124,14 @@ export function selectAvatars(options: {
         const real = safeRealpath(candidate.filePath);
         if (!real || seenRealpaths.has(real)) continue;
 
-        let image: ReturnType<typeof readReferenceImage>;
         try {
-          image = readReferenceImage(candidate.filePath, options.allowedRoots);
-        } catch (err) {
-          warn(`[stella] Warning: Invalid reference image: ${(err as Error).message}`);
+          result.push(await checked(candidate.filePath));
+        } catch {
+          warn("Invalid optional reference image.");
           continue;
         }
 
         seenRealpaths.add(real);
-        result.push({ filePath: toPosixPath(candidate.filePath), buffer: image.data, mimeType: image.mimeType });
       }
     }
   }

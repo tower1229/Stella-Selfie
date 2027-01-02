@@ -1,149 +1,160 @@
-import * as path from "node:path";
-import * as fs from "node:fs";
-import { cameraParameters, composeValidatedRequest, parseRequest, type SceneReader } from "./camera-composition";
-import { InputError, prepareCamera, type CameraConfig, type StellaHost } from "./plugin";
+import { cameraParameters, parseRequest } from "./camera-request";
+import { generatePrepared, InputError, prepareImageRequest, type PluginIntegration, type StellaHost } from "./plugin";
 import { localActionHint } from "./errors";
-import type { SceneReference } from "./scene-provider-protocol";
-import { readPersonaVisualStyle } from "./persona-style";
+import { RecentShots, type Phase, type SavedPhoto } from "./recent-shots";
+import {
+  bindObservation, fingerprint, normalizeWorkspace, privateInvocation, supportedContext, type CameraContext,
+} from "./scene-provider-protocol";
 
-export const CAMERA_API_VERSION = 1;
-export { type CameraConfig, type SceneReader, InputError };
-
-export interface CameraContext {
-  agentId?: string;
-  workspaceDir?: string;
-  sessionKey?: string;
-  sessionId?: string;
-  runId?: string;
-  senderIsOwner?: boolean;
-  messageChannel?: string;
-  inputProvenance?: { kind: string };
-  memoryAudience?: { kind: string; agentId?: string };
-  assertMemoryAudienceCurrent?: () => void;
-  assertInvocationCurrent?: () => void;
-  sandboxed?: boolean;
-  backgroundRun?: unknown;
-  memoryFlush?: unknown;
-}
-
-export interface CameraHost<C> extends StellaHost<C> {
-  runtime: StellaHost<C>["runtime"] & {
+export const CAMERA_API_VERSION = 3;
+type Config = Record<string, unknown>;
+export interface CameraHost extends StellaHost<Config> {
+  runtime: StellaHost<Config>["runtime"] & {
     channel: { media: {
       saveMediaBuffer(data: Buffer, mime: string, subdir: string, maxBytes?: number): Promise<{ path: string }>;
     } };
   };
 }
 
-function failure(code: string, stage: string, text: string) {
-  return {
-    content: [{ type: "text" as const, text }],
-    details: { ok: false, code, stage, sourceReply: { text } },
-  };
+const notices: Record<Phase, string> = {
+  submitted: "照片正在生成，请勿重复拍摄。",
+  unknown: "拍摄请求已发出，结果未知，可能已收费。未自动重拍。",
+  unusable: "图片服务已返回，结果未通过校验，可能已收费。未自动重拍。",
+  generated_not_delivered: "照片已生成，但未能交付，可能已收费。未自动重拍。",
+  saved: "照片已保存，尚未交给原会话。",
+  handed_off: "照片已交给宿主，送达情况未核实。",
+  delivered: "照片已送达原会话。",
+  withdrawn: "本次照片交付已撤回。",
+};
+
+type Receipt = NonNullable<ReturnType<RecentShots["get"]>>;
+type ToolDetails = {
+  ok: boolean; code: string; photo?: Phase; sourceReply?: SavedPhoto | { text: string };
+  candidates?: ReturnType<RecentShots["locate"]>["candidates"];
+};
+
+function result(details: ToolDetails, text = JSON.stringify(details)) {
+  return { content: [{ type: "text" as const, text }], details };
 }
 
-function boundOwner(ctx: CameraContext, ids: readonly string[]) {
-  const key = ctx.sessionKey;
-  const id = ctx.agentId;
-  if (!key || !id || !ids.includes(id) || !key.startsWith("agent:" + id + ":") ||
-      ctx.sandboxed || ctx.backgroundRun || ctx.memoryFlush || ctx.senderIsOwner === false ||
-      /:(?:group|channel|cron|subagent|automation):/i.test(key) ||
-      (ctx.inputProvenance && ctx.inputProvenance.kind !== "external_user")) return false;
-  if (ctx.memoryAudience) {
-    if (ctx.memoryAudience.kind !== "owner-private" || ctx.memoryAudience.agentId !== id || !ctx.assertMemoryAudienceCurrent) return false;
-    ctx.assertMemoryAudienceCurrent();
-    return true;
+function failed(error: unknown) {
+  const code = error instanceof InputError ? error.code : "UNAVAILABLE";
+  const safe = ["SCENE_MISSING", "SCENE_CHANGED", "MIRROR_UNVERIFIED", "BUSY"];
+  const message = error instanceof InputError && safe.includes(code) ? error.message : "拍摄未执行。" + localActionHint(code);
+  return result({ ok: false, code }, message);
+}
+
+const description = [
+  "Take one photo now in the owner's private chat. Use alone as the final tool for a shot. Never use for discussion.",
+  "Write the full image prompt yourself in any language, using local reference images for identity. Give a short visual clue.",
+  "Use creative for an independent creation. For real scenes read the exact current or past observation this turn.",
+  "Verify a requested action actually happened first. Never invent events to satisfy a photo or silently change sources.",
+  "previous alone is a free lookup. Choose by context or clarify ambiguity. handed_off is not proof of delivery.",
+  "For an observed retake use the original available read tool with the exact event and time, then previous with a fresh history reference.",
+  "For a creative retake write a new creative prompt. Never request a receipt, retry generation automatically or fall back to other tools.",
+].join(" ");
+
+export function createCamera(api: CameraHost, integration: PluginIntegration<Config>) {
+  const records = new RecentShots();
+  const shutdown = new AbortController();
+
+  function dispose() {
+    shutdown.abort();
+    records.clear();
   }
-  return ctx.senderIsOwner === true && ctx.messageChannel === "webchat";
-}
 
-/** The native tool supplies a session-bound scene adapter when Her is present. */
-export function createSelfieTool<C>(
-  api: CameraHost<C>, ctx: CameraContext, listAgentIds: (config: C) => readonly string[],
-  camera: CameraConfig, read?: SceneReader, remember?: (reference?: SceneReference) => void,
-) {
-  return {
-    name: "stella_selfie",
-    label: "Stella Selfie",
-    catalogMode: "direct-only" as const,
-    canDeliverSourceReply: true,
-    description: [
-      "Take and send ONE photo of yourself with your authorized avatar, only on a private user request. No exec or image_generate. Use this alone as the FINAL tool step. Do not send the image again or repeat the caption.",
-      ...(read ? ["For a first or current selfie, call this tool directly even on an empty timeline. Her can establish the scene after camera checks. Never invent a setting or call timeline_resolve to fill the gap."] : []),
-      read
-        ? "Linked timeline mode: for a new action finish a successful timeline_transition first (e.g. try_on before a mirror shot, leave_shop before a street shot) and never take a substitute after a failure. Use mode=mirror at a fitting mirror, direct for an ordinary selfie, third_person only if requested, composition=closer for a detail. Current shots need only the lens and framing. For a closer view of the last photo use intent=previous and the same lens. If unavailable ask which moment they mean. For an earlier scene use intent=history and historyQuery in the conversation language (this makes a new image of a past scene, do not claim it retrieves a saved photo). For imagination use intent=creative, city and setting without a transition."
-        : "Standalone mode has no access to current events. Supply an explicitly requested setting for an independent photo.",
-      "Creative photos support only the listed settings, an optional city and framing. If the requested setting or costume cannot be represented, explain the limit and ask before shooting. Never substitute another setting.",
-    ].join(" "),
-    parameters: cameraParameters,
-    async execute(toolCallId: string, params: unknown, signal?: AbortSignal) {
-      let stage = "permission";
-      try {
-        const agentId = ctx.agentId;
-        const ids = listAgentIds(api.config);
-        if (!agentId || !boundOwner(ctx, ids) || !ctx.workspaceDir) {
-          return failure("NOT_AUTHORIZED", stage, "请在已授权的本人私聊中请求拍照。");
-        }
-        const workspace = fs.realpathSync(api.runtime.agent.resolveAgentWorkspaceDir(api.config, agentId));
-        if (workspace !== fs.realpathSync(path.resolve(ctx.workspaceDir))) {
-          return failure("WORKSPACE_MISMATCH", stage, "当前会话与角色工作区不匹配。");
-        }
-        ctx.assertInvocationCurrent?.();
-        signal?.throwIfAborted();
-        stage = "validate";
-        const options = parseRequest(params, !!read);
-        const prepared = prepareCamera(api, { listAgentIds, camera }, {
-          agentId, aspectRatio: options.aspectRatio, resolution: options.resolution,
-        }, () => { stage = "reference"; });
-        if (prepared.workspace !== workspace) return failure("WORKSPACE_MISMATCH", stage, "角色工作区已变化。");
-        stage = "scene";
-        const shot = await composeValidatedRequest(options, read, readPersonaVisualStyle(workspace).aesthetic_bias, {
-          signal,
-          toolCallId,
-          runId: ctx.runId,
-          agentId,
-          sessionKey: ctx.sessionKey!,
-          workspaceDir: workspace,
-        });
-        signal?.throwIfAborted();
-        ctx.assertInvocationCurrent?.();
-        ctx.assertMemoryAudienceCurrent?.();
-        stage = "generate";
-        const result = await prepared.generate(shot.image);
-        if (!result.ok) {
-          const { code, stage: failedAt, actionHint } = result.error;
-          const text = failedAt === "generate" ? "图片生成未能完成，未自动重拍。" : "拍照准备失败。";
-          return failure(code, failedAt, text + (actionHint ?? ""));
-        }
-        stage = "save";
-        ctx.assertInvocationCurrent?.();
-        ctx.assertMemoryAudienceCurrent?.();
-        signal?.throwIfAborted();
-        const { buffer, mimeType } = result.image;
-        const saved = await api.runtime.channel.media.saveMediaBuffer(buffer, mimeType, "outbound", buffer.length);
-        if (!saved.path) throw new Error("No saved image");
-        stage = "delivery";
-        signal?.throwIfAborted();
-        ctx.assertInvocationCurrent?.();
-        ctx.assertMemoryAudienceCurrent?.();
-        remember?.(shot.eventId && shot.observedAt ? { eventId: shot.eventId, observedAt: shot.observedAt } : undefined);
-        const sourceReply = {
-          ...(shot.caption && { text: shot.caption }),
-          mediaUrls: [saved.path],
-          attachments: [{ type: "image" as const, mediaUrl: saved.path, mimeType, sizeBytes: buffer.length }],
-        };
-        return {
-          content: [{ type: "text" as const, text: "Image prepared for the current conversation." }],
-          details: { ok: true, mode: shot.mode, intent: shot.intent, eventId: shot.eventId, sourceReply },
-        };
-      } catch (error) {
-        if (error instanceof InputError) {
-          const text = stage === "reference" || stage === "validate"
-            ? "拍照准备失败。" + localActionHint(error.code) : error.message;
-          return failure(error.code, stage, text);
-        }
-        if (stage === "save") return failure("SAVE_FAILED", stage, "照片已生成，但保存失败，未自动重拍。");
-        return failure("PHOTO_FAILED", stage, "拍照未完成，未自动重拍。");
+  function workspace(agentId: string) {
+    if (shutdown.signal.aborted || !integration.listAgentIds(api.config).includes(agentId)) throw new Error("Unavailable");
+    return normalizeWorkspace(api.runtime.agent.resolveAgentWorkspaceDir(api.config, agentId));
+  }
+
+  // Hand the saved native media to the original chat once. These WebChat hosts
+  // provide no per-attachment confirmation, so a handoff stays unverified.
+  function outcome(item: Receipt, check: () => void, code?: string) {
+    try { check(); }
+    catch { return result({ ok: false, code: "INACTIVE" }); }
+    const media = item.saved;
+    if (media) records.finish(item, "handed_off");
+    const photo = item.phase;
+    const text = notices[photo];
+    return result({ ok: true, code: code ?? photo, photo, sourceReply: media ?? { text } }, text);
+  }
+
+  async function execute(ctx: CameraContext, callId: string, raw: unknown, signal?: AbortSignal) {
+    const lifetime = signal ? AbortSignal.any([shutdown.signal, signal]) : shutdown.signal;
+    const scope = privateInvocation(ctx, lifetime);
+    if (!callId || scope.workspace !== workspace(scope.agentId)) throw new Error("Private chat required");
+    const { runId, ...session } = scope;
+    const owner = fingerprint(session);
+    const key = fingerprint([owner, runId]);
+    const check = () => {
+      const current = privateInvocation(ctx, lifetime);
+      if (fingerprint(current) !== fingerprint(scope) || scope.workspace !== workspace(scope.agentId)) {
+        throw new Error("Invocation changed");
       }
-    },
-  };
+    };
+    const request = parseRequest(raw);
+    if (!("prompt" in request)) return result(records.locate(owner));
+    const prior = records.get(key);
+    if (prior) return outcome(prior, check);
+    if (typeof api.runtime.channel?.media?.saveMediaBuffer !== "function" ||
+        typeof api.runtime.imageGeneration?.generate !== "function") {
+      throw new InputError("MEDIA_UNAVAILABLE", "Missing native camera capabilities");
+    }
+    const { source, scene_ref, prompt, aspectRatio, resolution, caption, clue } = request;
+    const resolve = source === "creative" ? undefined :
+      bindObservation(scene_ref!, source === "current" ? "current" : "history");
+    const prepared = await prepareImageRequest(api, integration, {
+      schemaVersion: 2, agentId: scope.agentId, prompt, aspectRatio, resolution,
+    });
+    check();
+    if (normalizeWorkspace(prepared.workspace) !== scope.workspace) throw new Error("Workspace changed");
+    const observation = resolve ? await resolve(scope, lifetime) : undefined;
+
+    // No asynchronous work between the final observation and native submission.
+    if (request.requiresMirror && observation?.mirror !== "available") {
+      throw new InputError("MIRROR_UNVERIFIED", "无法核实现场有可用镜面，未发起拍摄。");
+    }
+    if (source === "previous") records.requirePrevious(owner, observation!.locator);
+    check();
+    observation?.checkSource();
+    const item = records.claim(key, owner, observation?.locator, clue);
+    if (!item) return outcome(records.get(key)!, check);
+    const generated = await generatePrepared(api, prepared, lifetime);
+    if (!generated.ok) {
+      records.finish(item, generated.error.generationOutcome === "unknown" ? "unknown" : "unusable");
+      return outcome(item, check, generated.error.code);
+    }
+
+    try {
+      check();
+      const { buffer, mimeType } = generated.image;
+      const saved = await api.runtime.channel.media.saveMediaBuffer(buffer, mimeType, "outbound", buffer.length);
+      if (typeof saved.path !== "string" || !saved.path.trim()) throw new Error("Missing media");
+      item.saved = {
+        ...(caption && { text: caption }), mediaUrls: [saved.path],
+        attachments: [{ type: "image", mediaUrl: saved.path, mimeType, sizeBytes: buffer.length }],
+      };
+      records.finish(item, "saved");
+    } catch {
+      records.finish(item, "generated_not_delivered");
+    }
+    return outcome(item, check);
+  }
+
+  function tool(ctx: CameraContext) {
+    try {
+      if (shutdown.signal.aborted || !supportedContext(ctx)) return null;
+      if (ctx.agentId && ctx.workspaceDir && workspace(ctx.agentId) !== normalizeWorkspace(ctx.workspaceDir)) return null;
+    } catch { return null; }
+    return {
+      name: "stella_selfie", label: "Stella Selfie", catalogMode: "direct-only" as const, canDeliverSourceReply: true,
+      description, parameters: cameraParameters,
+      async execute(callId: string, raw: unknown, signal?: AbortSignal) {
+        try { return await execute(ctx, callId, raw, signal); }
+        catch (error) { return failed(error); }
+      },
+    };
+  }
+  return { tool, dispose };
 }

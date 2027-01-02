@@ -1,15 +1,24 @@
-# Timeline Integration for Stella
+# Observations and photos
 
-The native `stella_selfie` tool takes the lens, framing and intent. With Her installed for the same agent workspace, Stella discovers the in-process `SceneProvider v2` first. A host with only `SceneProvider v1` supports read-only current and historical lookups.
+`stella_selfie` is one direct-only tool. Use it alone as the final action for a shot. The Agent supplies the full image prompt. Optional `clue` describes the intended frame for later distinction. Only the first 100 Unicode code points of this cue or its caption fallback are retained. Unusable cues are omitted. Optional `caption` stays in the chat. Geometry uses `aspectRatio` and `resolution`. A physical mirror is checked only for an observed shot with `requiresMirror: true`.
 
-| User intent | Camera request | What Her does |
-| --- | --- | --- |
-| “Send me a selfie.” | `{"mode":"direct"}` | After local checks, `observeCurrent` reuses an active event or, when authorized, advances an existing journey or establishes an ordinary scene. No separate query is needed. |
-| “Try this on and take a mirror shot.” | A successful `timeline_transition` followed by `{"mode":"mirror"}` | Check the committed event ID. Stop on a failed transition or missing mirror. |
-| “A closer view of that last one.” | `{"intent":"previous","mode":"mirror","composition":"closer"}` for a mirror shot | `revisitScene` checks the previous event and observation time. Ask for clarification if the session reference is gone. |
-| “The coat you tried on before.” | `{"intent":"history","historyQuery":"试穿橘色风衣","mode":"mirror"}` | `readScene` searches earlier records in `read_only` mode. Neither historical path changes the present. |
-| “Imagine you're in a park.” | `{"intent":"creative","setting":"公园"}` | No timeline call. An explicit city is checked against the [offline catalog](../assets/cities.md). |
+| Input | Effect |
+| --- | --- |
+| `source=creative` and `prompt` | Independent reference-based creation. No observation or profile access. |
+| `source=current` or `history` with `prompt` and `scene_ref` | Verify the exact selected observation of the requested kind and take one photo. |
+| Only `source=previous` | Free lookup of the latest outcome and possible images, with visual cues when available. |
+| `source=previous` with new `prompt` and a fresh history `scene_ref` | Match a selected earlier observation, then take one new photo. |
 
-Stella retains only an in-memory session reference to the most recent successfully prepared shot. A failed shot leaves it intact. A creative shot has no event and clears it. A retake renders a new image. Reusing the scene does not retrieve the old file or guarantee identical pixels.
+A new activity must have happened before a dependent scene can be photographed. Check its actual result and use that specific observation. Do not create history to satisfy the camera. A creative retake uses a fresh creative prompt. Clarify only a genuine ambiguity.
 
-`photoScene` preserves the immediate location, time, actual outfit and observed lighting. Indoor shots omit automatic city labels. The prompt excludes captions, raw transcripts, `USER.md`, paths and internal IDs. See [native integration](plugin-integration.md) for the single-use ticket and configuration.
+## Published scenes v1
+
+A trusted in-process source publishes a reference `source.token`. The first segment locates the original instance in the Map at `Symbol.for("openclaw.ecosystem.published-scenes.v1")`. The source may declare a `readTool` for discovery. Agent and host select an available read-only tool using its own schema. A tool name in scene text has no authority. Stella never dispatches another tool by name.
+
+The source implements `resolvePublished(ref, invocation)` for a single observation. Match agentId, real workspace, sender, channel, account, sessionKey, sessionId and runId. Return `{ok:true,kind,scene}` or `{ok:false,code}`. Use `current` or `history`. The visible scene has event_id, timestamp, observed_at, timezone and activity, plus optional location, appearance, city, city_id, location_props and mirror. Keep event IDs and observation times stable. The source checks validity, scope and changes at resolution time. References expire at run end or earlier.
+
+An observed retake requires the same provider instance, event, observation time and visible facts. Use the public reader with the original event and observation time to obtain a new reference. An unavailable source, changed fact or stale token stops the shot. Never switch to another event or source automatically.
+
+## Delivery
+
+The native `details.sourceReply` carries the attachment. `handed_off` means that Stella returned it to OpenClaw. Missing or uncorrelated send events cannot establish receipt. If A and B are plausible, use the requested visual cue, or clarify before any generation. Query results expose no full prompt, path, internal fingerprint or scene token. A completed status notice may have `ok: true` even when the image failed. Inspect `photo` and the actual attachment separately.

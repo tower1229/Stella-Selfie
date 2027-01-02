@@ -1,8 +1,8 @@
 {
   "id": "stella-selfie",
   "name": "Stella Selfie",
-  "version": "3.0.0",
-  "description": "Current-session avatar photos using OpenClaw native image generation.",
+  "version": "5.0.0",
+  "description": "Single OpenClaw portraits with local references, agent-authored prompts and direct delivery.",
   "activation": {
     "onStartup": true
   },
@@ -17,7 +17,8 @@
     "properties": {
       "model": {
         "type": "string",
-        "description": "Optional provider/model. Defaults to agents.defaults.mediaModels.image.primary."
+        "default": "google/gemini-nano-banana-3",
+        "description": "Host-declared provider/model for editing reference images."
       },
       "AvatarMaxRefs": {
         "type": "integer",
@@ -37,6 +38,16 @@
         },
         "description": "Absolute directories approved for reference images. Defaults to workspace assets and avatars."
       }
+    }
+  },
+  "toolMetadata": {
+    "stella_selfie": {
+      "profiles": [
+        "coding",
+        "full"
+      ],
+      "sideEffecting": true,
+      "replaySafe": false
     }
   }
 }

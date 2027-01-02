@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import * as fs from "fs";
+import { jpeg, testMedia } from "./image-fixtures";
 
 vi.mock("fs");
 // Selection ordering is tested here; real file validation is covered in avatar-security.test.ts.
 vi.mock("../scripts/images", async importOriginal => ({
   ...await importOriginal<typeof import("../scripts/images")>(),
-  readReferenceImage: vi.fn(() => ({ data: Buffer.from("mock-ref"), mimeType: "image/jpeg" })),
+  readReferenceImage: vi.fn(async () => ({ buffer: jpeg, mimeType: "image/jpeg" })),
 }));
 
 // Use `any` to avoid Dirent generic type mismatch between Node versions
@@ -39,8 +40,8 @@ describe("selectAvatars", () => {
 
   it("returns empty array when no avatar and blend disabled", async () => {
     const selectAvatars = await getSelectAvatars();
-    const result = selectAvatars({
-      allowedRoots: ["/mock"],
+    const result = await selectAvatars({
+      media: testMedia(), allowedRoots: ["/mock"],
       avatar: null,
       avatarsDir: null,
       avatarMaxRefs: 4,
@@ -51,8 +52,8 @@ describe("selectAvatars", () => {
 
   it("does not scan supplemental images without a primary Avatar", async () => {
     const selectAvatars = await getSelectAvatars();
-    expect(selectAvatars({
-      allowedRoots: ["/mock"],
+    expect(await selectAvatars({
+      media: testMedia(), allowedRoots: ["/mock"],
       avatar: null, avatarsDir: "/mock/avatars", avatarMaxRefs: 3, avatarBlendEnabled: true,
     })).toEqual([]);
     expect(mockFs.readdirSync).not.toHaveBeenCalled();
@@ -63,8 +64,8 @@ describe("selectAvatars", () => {
     mockFs.realpathSync.mockReturnValue("/mock/avatar.png");
     const selectAvatars = await getSelectAvatars();
 
-    const result = selectAvatars({
-      allowedRoots: ["/mock"],
+    const result = await selectAvatars({
+      media: testMedia(), allowedRoots: ["/mock"],
       avatar: "/mock/avatar.png",
       avatarsDir: "/mock/avatars",
       avatarMaxRefs: 4,
@@ -72,7 +73,7 @@ describe("selectAvatars", () => {
     });
 
     expect(result.map(item => item.filePath)).toEqual(["/mock/avatar.png"]);
-    expect(result[0]).toMatchObject({ buffer: Buffer.from("mock-ref"), mimeType: "image/jpeg" });
+    expect(result[0]).toMatchObject({ buffer: jpeg, mimeType: "image/jpeg" });
   });
 
   it("warns and skips when AvatarsDir does not exist", async () => {
@@ -81,8 +82,8 @@ describe("selectAvatars", () => {
     mockFs.existsSync.mockImplementation((p: string) => p !== "/mock/avatars");
     const selectAvatars = await getSelectAvatars();
 
-    const result = selectAvatars({
-      allowedRoots: ["/mock"],
+    const result = await selectAvatars({
+      media: testMedia(), allowedRoots: ["/mock"],
       avatar: "/mock/avatar.png",
       avatarsDir: "/mock/avatars",
       avatarMaxRefs: 4,
@@ -101,8 +102,8 @@ describe("selectAvatars", () => {
     mockFs.existsSync.mockReturnValue(true);
     mockFs.realpathSync.mockImplementation((p: string) => p === "/mock/avatars" ? "/mock-private/photos" : p);
     const selectAvatars = await getSelectAvatars();
-    const result = selectAvatars({
-      allowedRoots: ["/mock"], avatar: "/mock/avatar.png", avatarsDir: "/mock/avatars",
+    const result = await selectAvatars({
+      media: testMedia(), allowedRoots: ["/mock"], avatar: "/mock/avatar.png", avatarsDir: "/mock/avatars",
       avatarBlendEnabled: true, avatarMaxRefs: 3, onWarning: warn,
     });
     expect(result.map(item => item.filePath)).toEqual(["/mock/avatar.png"]);
@@ -128,8 +129,8 @@ describe("selectAvatars", () => {
     });
 
     const selectAvatars = await getSelectAvatars();
-    const result = selectAvatars({
-      allowedRoots: ["/mock"],
+    const result = await selectAvatars({
+      media: testMedia(), allowedRoots: ["/mock"],
       avatar: "/mock/avatar.png",
       avatarsDir: "/mock/avatars",
       avatarMaxRefs: 4,
@@ -155,8 +156,8 @@ describe("selectAvatars", () => {
     mockFs.statSync.mockReturnValue(makeStat(1000));
 
     const selectAvatars = await getSelectAvatars();
-    const result = selectAvatars({
-      allowedRoots: ["/mock"],
+    const result = await selectAvatars({
+      media: testMedia(), allowedRoots: ["/mock"],
       avatar: avatarPath,
       avatarsDir: "/mock/avatars",
       avatarMaxRefs: 4,
@@ -177,8 +178,8 @@ describe("selectAvatars", () => {
     mockFs.statSync.mockReturnValue(makeStat(1000));
 
     const selectAvatars = await getSelectAvatars();
-    const result = selectAvatars({
-      allowedRoots: ["/mock"],
+    const result = await selectAvatars({
+      media: testMedia(), allowedRoots: ["/mock"],
       avatar: "/mock/avatar.png",
       avatarsDir: "/mock/avatars",
       avatarMaxRefs: 3,
@@ -197,8 +198,8 @@ describe("selectAvatars", () => {
     mockFs.statSync.mockReturnValue(makeStat(1000));
 
     const selectAvatars = await getSelectAvatars();
-    const result = selectAvatars({
-      allowedRoots: ["/mock"],
+    const result = await selectAvatars({
+      media: testMedia(), allowedRoots: ["/mock"],
       avatar: "/mock/avatar.png",
       avatarsDir: "/mock/avatars",
       avatarMaxRefs: 10,
@@ -224,8 +225,8 @@ describe("selectAvatars", () => {
     });
 
     const selectAvatars = await getSelectAvatars();
-    const result = selectAvatars({
-      allowedRoots: ["/mock"],
+    const result = await selectAvatars({
+      media: testMedia(), allowedRoots: ["/mock"],
       avatar: "/mock/avatar.png",
       avatarsDir: "/mock/avatars",
       avatarMaxRefs: 4,

@@ -5,17 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { prepareImageRequest, type ImageProvider, type StellaHost } from "../scripts/plugin";
 import { photoPrompt } from "../scripts/photo-city";
 
-const png = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
-  "base64",
-);
+import { png, testMedia } from "./image-fixtures";
 
 describe("final prompt geography and handoff validation", () => {
   let root: string;
   let host: StellaHost<Record<string, unknown>>;
   const provider: ImageProvider = {
     id: "google",
-    models: ["gemini-3-pro-image"],
+    models: ["gemini-nano-banana-3"],
     capabilities: { edit: { enabled: true, maxInputImages: 5 } },
   };
   const listAgentIds = () => ["stella"];
@@ -26,8 +23,9 @@ describe("final prompt geography and handoff validation", () => {
     fs.writeFileSync(path.join(root, "assets/main.png"), png);
     fs.writeFileSync(path.join(root, "IDENTITY.md"), "Avatar: assets/main.png\n");
     host = {
-      config: { agents: { defaults: { mediaModels: { image: { primary: "google/gemini-3-pro-image" } } } } },
+      config: {},
       runtime: {
+        media: testMedia(),
         agent: {
           resolveAgentWorkspaceDir: () => root,
           resolveAgentDir: () => path.join(root, "auth"),
@@ -56,41 +54,40 @@ describe("final prompt geography and handoff validation", () => {
     }
   });
 
-  it("rejects inline unverified cities, forged fields, and invalid sources before reading references", () => {
+  it("leaves arbitrary city text alone and rejects forged structured geography", async () => {
     for (const prompt of ["Portrait\nCity setting: 幻灯城", "肖像，所在城市：幻灯城", "city_selector=US/Test"]) {
-      expect(() => prepareImageRequest(host, { listAgentIds }, { schemaVersion: 1, agentId: "stella", prompt }))
-        .toThrow(expect.objectContaining({ code: "CITY_IN_PROMPT" }));
+      const prepared = await prepareImageRequest(host, { listAgentIds }, { schemaVersion: 2, agentId: "stella", prompt });
+      expect(prepared.params.prompt).toBe(prompt);
     }
     for (const [geography, code] of [
       [{ city: "幻灯城", source: "explicit" }, "CITY_UNVERIFIED"],
-      [{ city: "幻灯城", source: "timeline" }, "CITY_IN_PROMPT"],
       [{ city: "杭州", source: "timeline", verified: true }, "INPUT_INVALID"],
       [{ city: "杭州", source: "guess" }, "INPUT_INVALID"],
     ] as const) {
-      expect(() => prepareImageRequest(
+      await expect(prepareImageRequest(
         host,
         { listAgentIds },
-        { schemaVersion: 1, agentId: "stella", prompt: "幻灯城的照片", geography } as Parameters<typeof prepareImageRequest>[2],
-      )).toThrow(expect.objectContaining({ code }));
+        { schemaVersion: 2, agentId: "stella", prompt: "幻灯城的照片", geography } as Parameters<typeof prepareImageRequest>[2],
+      )).rejects.toThrow(expect.objectContaining({ code }));
     }
     expect(fs.existsSync(path.join(root, "stella-selfie"))).toBe(false);
   });
 
-  it("preserves exact composition, whitespace, and appends only verified visible city label", () => {
+  it("preserves exact composition, whitespace, and appends only verified visible city label", async () => {
     const prompts = [
       "A mirror selfie of this person, in a red dress, showing full body reflection.",
       "A first-person front-camera POV selfie of this person, smiling, chest-up, dark neon.",
       "  自然光，胶片质感。\n窗边的近景。  ",
     ];
     for (const prompt of prompts) {
-      const prepared = prepareImageRequest(host, { listAgentIds }, {
-        schemaVersion: 1,
+      const prepared = await prepareImageRequest(host, { listAgentIds }, {
+        schemaVersion: 2,
         agentId: "stella",
         prompt,
         geography: { source: "explicit", city: "JP/22/Kyoto" },
       });
       expect(prepared.params.prompt).toBe(prompt + "\nCity setting: Kyoto, JP.");
-      expect(prepared.params.modelOverride).toBe("google/gemini-3-pro-image");
+      expect(prepared.params.modelOverride).toBe("google/gemini-nano-banana-3");
       expect(prepared.params.count).toBe(1);
     }
   });

@@ -194,7 +194,7 @@ function sync(options) {
   const tempDir = fs.mkdtempSync(path.join(repoRoot, ".openclaw-sync-tmp-"));
   try {
     fs.chmodSync(tempDir, 0o755);
-    const packOut = runNode([npmCli, "pack", "--ignore-scripts", "--json", "--pack-destination", tempDir], {
+    const packOut = runNode([npmCli, "pack", "--offline", "--ignore-scripts", "--json", "--pack-destination", tempDir], {
       capture: true,
       timeout: 60_000,
     });

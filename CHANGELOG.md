@@ -1,7 +1,35 @@
 # Changelog
 
-## 3.0.0 (unreleased)
+## 5.0.0 (unreleased)
 
+- Take one native photo directly in private WebChat. Require an explicit source and agent-authored prompt for a new shot. Retire free preview payloads, approval commands and manual receipts.
+- Validate the selected observation after reference preparation. Keep private observations, image paths and captions out of the provider prompt.
+- Locate multiple recent photo candidates for free. Match the original source, instance, facts and time for an observed retake. Distinguish a native handoff from confirmed delivery.
+- Preserve the independent v2 in-memory API and existing model and reference configuration. See [migration](README.md#upgrade-from-v4).
+
+## 4.0.3
+
+- Check the fully rendered owner preview against the WebChat display limit before retaining a pending photo. Oversized previews stop before submission and leave the original prompt intact.
+
+## 4.0.2 (unreleased)
+
+- Verify reference and output image structure and local decoding. Skip broken optional references and reject unusable results without retrying. In-process callers need the live OpenClaw media runtime.
+- Remove location metadata between JPEG scans. Keep the original reference file unchanged.
+- Read UTF-8 `IDENTITY.md` files up to 1 MiB.
+
+## 4.0.1 (unreleased)
+
+- Ignore inactive image declarations. Show the selected filenames to the owner before submission.
+- Deliver billable failure notices directly to the owner and support a short-lived, read-only `/selfie status <id>` query.
+- Keep the Nano Banana 3 default. Use an explicit `model` to retain another provider/model.
+- Replace the composition templates with an Agent-authored `prompt` and one private, reviewable image request. Creative requests have no profile or timeline dependency.
+- Accept observed scenes only via a fresh published reference. Re-check the same scene and the image inputs before submission. Track host handoff separately from owner-confirmed receipt. The free lookup returns missing receipt instructions directly to the owner.
+- Native integrations must send `schemaVersion: 2` and an explicit `agentId`. Upgrade callers and renew scene providers before using v4. Standalone creation remains available.
+- Keep a limited legacy staging adapter for explicit `setting` values. Retire automatic scene creation, history search from the camera and the second image-generation route.
+
+## 3.0.0 development history
+
+- Default selfies to Nano Banana 3 (`google/gemini-nano-banana-3`). To keep using the host's previous image model, set it explicitly in `plugins.entries.stella-selfie.config.model`.
 - Ask for clarification when a creative setting or costume cannot be represented by the camera presets.
 
 - Request space below the feet in full-length mirror shots and keep the foreground clear of duplicate hands or phones.

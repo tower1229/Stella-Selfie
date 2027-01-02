@@ -1,7 +1,7 @@
 {
   "name": "stella-selfie",
-  "version": "3.0.0",
-  "description": "Persona-consistent native images for the current OpenClaw conversation and same-host plugins.",
+  "version": "5.0.0",
+  "description": "Single OpenClaw portraits with local references, agent-authored prompts and direct delivery.",
   "keywords": [
     "openclaw",
     "gemini",

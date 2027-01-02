@@ -22,9 +22,8 @@ describe("native plugin documentation contract", () => {
 
     for (const doc of [readme, readmeCn, pluginDoc]) {
       expect(doc).toContain("plugins.entries.stella-selfie.config");
-      expect(doc).toContain("SceneProvider v1");
-      expect(doc).toContain("SceneProvider v2");
-      expect(doc).toContain("observeCurrent");
+      expect(doc).toContain("resolvePublished");
+      expect(doc).toContain("google/gemini-nano-banana-3");
       expect(doc).not.toContain("SKILL.md");
       expect(doc).not.toContain("SOUL.fragment.md");
       expect(doc).not.toContain("config.selfie.enabled");
@@ -47,15 +46,12 @@ describe("native plugin documentation contract", () => {
   it("keeps core timeline continuity and privacy guidance in docs", () => {
     const timelineDoc = readRepoFile("references", "timeline-integration.md");
     const sceneDoc = readRepoFile("docs", "tri-suite", "scene-and-photo.md");
-    expect(timelineDoc).toContain("SceneProvider v1");
-    expect(timelineDoc).toContain("photoScene");
-    expect(sceneDoc).toContain("SceneProvider v1");
+    expect(timelineDoc).toContain("scene_ref");
     expect(sceneDoc).toContain("stella_selfie");
     for (const doc of [timelineDoc, sceneDoc]) {
-      expect(doc).toContain("SceneProvider v2");
-      expect(doc).toContain("observeCurrent");
+      expect(doc).toContain("resolvePublished");
       expect(doc).toContain("previous");
-      expect(doc).toContain("revisitScene");
+      expect(doc).not.toMatch(/observeCurrent|revisitScene|readScene/);
     }
   });
 });

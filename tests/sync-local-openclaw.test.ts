@@ -5,13 +5,14 @@ import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 
 const repoRoot = path.resolve(__dirname, "..");
+const syncTimeoutMs = 60_000;
 const syncScript = path.join(repoRoot, "scripts", "sync-local-openclaw.mjs");
 
 function runSync(args: string[]) {
   return spawnSync(process.execPath, [syncScript, ...args], {
     cwd: repoRoot,
     encoding: "utf8",
-    timeout: 60_000,
+    timeout: syncTimeoutMs,
     windowsHide: true,
   });
 }
@@ -61,5 +62,5 @@ describe("sync-local-openclaw script", () => {
     } finally {
       fs.rmSync(tempRoot, { recursive: true, force: true });
     }
-  });
+  }, syncTimeoutMs + 5_000);
 });
